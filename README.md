@@ -2,6 +2,16 @@
 
 Spring Boot web application for managing Arumdaun Church cemetery lots, clients, purchases, payments, cancellations, and refunds.
 
+## Features
+
+- Public landing page with cemetery lot availability
+- HTTP Basic-authenticated administration for lots, clients, and transactions
+- PostgreSQL persistence for clients, lots, purchases, payments, cancellations, and refunds
+- Admin table access for editing application data
+- Individual Payment Record report in HTML and PDF formats
+- Shared date, phone, and currency formatting across the web interface and reports
+- Swagger/OpenAPI documentation for the REST API
+
 ## Run Instructions
 
 ### macOS / Linux
@@ -40,6 +50,18 @@ dropping existing data. Keep schema creation and defaults in this single file; u
 the application schema changes. The application reads clients, cemetery lots, purchases, and
 payments from PostgreSQL.
 
+## Web Pages
+
+- `/` - Public landing page
+- `/admin.html` - Administrative tables and record editing
+- `/clients-admin.html` - Client management
+- `/individual-payment-report.html` - Individual Payment Record report
+- `/swagger-ui/index.html` - Interactive Swagger API documentation
+
+The Individual Payment Record report is also available as a PDF at
+`/api/admin/reports/individual-payment-record.pdf`. Both the HTML and PDF reports divide records
+into pages of 10 lots.
+
 ## Production Database Changes
 
 When changing the database schema, update `src/main/resources/schema.sql` and ensure its
@@ -49,6 +71,20 @@ incompatible schema. Back up existing databases before making structural changes
 required one-time data conversion separately.
 
 The landing page displays available lots without prices and labels reserved lots as `Reserved`.
-Use the `View clients` button to open the admin client page. The client table and its create/update
-APIs require HTTP Basic authentication with the admin credentials above. The default username is
-`admin` and the default password is `change-me`; set both environment variables before deployment.
+Use the `View clients` button to open the admin client page. Administration pages and APIs require
+HTTP Basic authentication with the admin credentials above. The default username is `admin` and the
+default password is `change-me`; set both environment variables before deployment.
+
+## Development
+
+Run the test suite:
+
+```bash
+mvn test
+```
+
+Build the application:
+
+```bash
+mvn package
+```

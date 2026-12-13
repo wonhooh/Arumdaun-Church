@@ -158,8 +158,11 @@ public class CemeteryController {
     }
 
     @GetMapping("/api/admin/clients")
-    public List<ClientRequest> adminClients() {
-        return repository.loadSystem().getClients(false).stream().map(ClientRequest::from).toList();
+    public List<ClientListRow> adminClients() {
+        CemeterySystem system = repository.loadSystem();
+        return system.getClients(false).stream()
+                .map(client -> ClientListRow.from(client, system.getOwnedLotIds(client.getId())))
+                .toList();
     }
 
     @PostMapping("/api/admin/clients")
@@ -418,6 +421,28 @@ public class CemeteryController {
                     client.getEnglishGivenName(), client.getEnglishMiddleName(), client.getPhone1(),
                     client.getPhone2(), client.getStreetAddress(), client.getCity(), client.getState(),
                     client.getZipCode());
+        }
+    }
+
+    public record ClientListRow(
+            UUID id,
+            Integer memberId,
+            String koreanName,
+            String englishSurname,
+            String englishGivenName,
+            String englishMiddleName,
+            String phone1,
+            String phone2,
+            String streetAddress,
+            String city,
+            String state,
+            String zipCode,
+            String purchasedLotIds) {
+        static ClientListRow from(Client client, String purchasedLotIds) {
+            return new ClientListRow(client.getId(), client.getMemberId(), client.getKoreanName(),
+                    client.getEnglishSurname(), client.getEnglishGivenName(), client.getEnglishMiddleName(),
+                    client.getPhone1(), client.getPhone2(), client.getStreetAddress(), client.getCity(),
+                    client.getState(), client.getZipCode(), purchasedLotIds);
         }
     }
 

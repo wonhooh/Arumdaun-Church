@@ -63,7 +63,7 @@
         <div class="table-scroll">
             <table>
                 <thead>
-                    <tr><th>Actions</th><th>Member ID</th><th>Name</th><th>Phone 1</th></tr>
+                    <tr><th>Actions</th><th>Name</th><th>Phone 1</th><th>Purchased Lot IDs</th></tr>
                 </thead>
                 <tbody id="client-rows"></tbody>
             </table>
@@ -125,6 +125,11 @@
     const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, character => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
     }[character]));
+    const clientName = client => [
+        client.koreanName,
+        [client.englishGivenName, client.englishMiddleName, client.englishSurname]
+            .filter(Boolean).join(' ')
+    ].filter(Boolean).join(' / ');
     const money = DisplayFormats.formatMoney;
     const message = value => document.querySelector('#message').textContent = value;
     let editingClientId = null;
@@ -150,20 +155,18 @@
             const clients = await readResponse(
                 await fetch('/api/admin/clients', { cache: 'no-store' }),
                 'Unable to load clients.');
-            clientRows.innerHTML = clients.length ? clients.map(client => {
-                const name = [
-                    client.koreanName,
-                    [client.englishGivenName, client.englishMiddleName, client.englishSurname]
-                        .filter(Boolean).join(' ')
-                ].filter(Boolean).join(' / ');
+            clientRows.innerHTML = clients.length ? clients
+                .sort((left, right) => clientName(left).localeCompare(
+                    clientName(right), undefined, { sensitivity: 'base' }))
+                .map(client => {
                 return `<tr>
                     <td class="actions-cell">
                         <button type="button" data-edit-client="${escapeHtml(client.id)}">View / Edit</button>
                         <button type="button" data-delete-client="${escapeHtml(client.id)}">Delete</button>
                     </td>
-                    <td>${escapeHtml(client.memberId)}</td>
-                    <td>${escapeHtml(name)}</td>
+                    <td>${escapeHtml(clientName(client))}</td>
                     <td>${escapeHtml(DisplayFormats.formatPhone(client.phone1))}</td>
+                    <td>${escapeHtml(client.purchasedLotIds)}</td>
                 </tr>`;
             }).join('') : '<tr><td colspan="4">No active clients found.</td></tr>';
             listMessage.textContent = `${clients.length} client${clients.length === 1 ? '' : 's'} loaded.`;

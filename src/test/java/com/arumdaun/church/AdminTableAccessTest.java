@@ -173,6 +173,9 @@ class AdminTableAccessTest {
         CemeterySystem system = new CemeterySystem();
         UUID clientId = UUID.randomUUID();
         system.addClient(clientId, "김민수", "Kim", "Minsoo", "", "010-1234", null);
+        system.addLot("A-1", 2500);
+        system.addLot("A-2", 1500);
+        system.purchaseLots(clientId, List.of("A-1", "A-2"), 0, LocalDate.now());
         UUID deletedClientId = UUID.randomUUID();
         system.addClient(deletedClientId, "박지민", "Park", "Jimin", "", "010-5678", null);
         system.softDeleteClient(deletedClientId);
@@ -183,7 +186,8 @@ class AdminTableAccessTest {
 
         mockMvc.perform(get("/api/admin/clients").header("Authorization", ADMIN_AUTHORIZATION))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].koreanName").value("김민수"));
+                .andExpect(jsonPath("$[0].koreanName").value("김민수"))
+                .andExpect(jsonPath("$[0].purchasedLotIds").value("A-1, A-2"));
 
         mockMvc.perform(get("/api/admin/clients/" + deletedClientId))
                 .andExpect(status().isUnauthorized());
