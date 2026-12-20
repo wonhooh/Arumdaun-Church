@@ -416,7 +416,7 @@ public class PostgresRepository {
                 SELECT l.lot_number, l.price, l.paid_in_full,
                        c.korean_name, c.surname, c.given_name, c.middle_name
                 FROM lots l
-                JOIN clients c ON c.id = l.client_id
+                LEFT JOIN clients c ON c.id = l.client_id
                 ORDER BY l.lot_number
                 """, (rs, rowNum) -> {
             String koreanName = rs.getString("korean_name");
@@ -436,18 +436,34 @@ public class PostgresRepository {
 
         Map<Integer, List<ReportTransaction>> transactionsByLot = new LinkedHashMap<>();
         jdbcTemplate.query("""
-                SELECT lot_number, transaction_type, amount, method, transaction_date, memo
-                FROM transactions
-                ORDER BY lot_number, transaction_date, id
+                SELECT t.lot_number, t.transaction_type, t.amount, t.method, t.transaction_date, t.memo,
+                       c.korean_name AS transfer_from_korean_name,
+                       c.given_name AS transfer_from_given_name,
+                       c.middle_name AS transfer_from_middle_name,
+                       c.surname AS transfer_from_surname
+                FROM transactions t
+                LEFT JOIN clients c ON c.id = t.client_id
+                ORDER BY t.lot_number, t.transaction_date, t.id
                 """, rs -> {
             int lotNumber = rs.getInt("lot_number");
+            String koreanName = rs.getString("transfer_from_korean_name");
+            String englishName = java.util.stream.Stream.of(
+                    rs.getString("transfer_from_given_name"),
+                    rs.getString("transfer_from_middle_name"),
+                    rs.getString("transfer_from_surname"))
+                    .filter(name -> name != null && !name.isBlank())
+                    .collect(java.util.stream.Collectors.joining(" "));
+            String transferFromName = java.util.stream.Stream.of(koreanName, englishName)
+                    .filter(value -> value != null && !value.isBlank())
+                    .collect(java.util.stream.Collectors.joining(" / "));
             transactionsByLot.computeIfAbsent(lotNumber, ignored -> new ArrayList<>()).add(
                     new ReportTransaction(
                             rs.getString("transaction_type"),
                             rs.getBigDecimal("amount"),
                             rs.getString("method"),
                             rs.getDate("transaction_date").toLocalDate(),
-                            rs.getString("memo")));
+                            rs.getString("memo"),
+                            transferFromName));
         });
 
         return lots.stream().map(lot -> {
@@ -468,15 +484,19 @@ public class PostgresRepository {
                     remarks.add(formatReportTransaction(type, transaction));
                 }
             }
-            if (lot.paidInFull()) {
-                remarks.add("Paid in full");
-            }
             return new IndividualPaymentReportLot(
-                    lot.lotNumber(), lot.name(), lot.price(), payments, String.join("; ", remarks));
+                    lot.lotNumber(), lot.name(), lot.price(), payments, lot.paidInFull(),
+                    String.join("; ", remarks));
         }).toList();
     }
 
     private static String formatReportTransaction(String type, ReportTransaction transaction) {
+        if ("TRANSFER".equals(type)) {
+            String transferFromName = transaction.transferFromName() == null
+                    || transaction.transferFromName().isBlank()
+                    ? "Unknown client" : transaction.transferFromName();
+            return "Transfer from " + transferFromName + ": " + DisplayFormats.formatDate(transaction.date());
+        }
         String amount = transaction.amount() == null ? "" : " " + DisplayFormats.formatMoney(transaction.amount());
         String method = transaction.method() == null || transaction.method().isBlank()
                 ? "" : " (" + transaction.method().trim() + ")";
@@ -490,7 +510,16 @@ public class PostgresRepository {
             String name,
             BigDecimal price,
             List<ReportTransaction> payments,
+            boolean paidInFull,
             String remarks) {
+        public IndividualPaymentReportLot(
+                int lotNumber,
+                String name,
+                BigDecimal price,
+                List<ReportTransaction> payments,
+                String remarks) {
+            this(lotNumber, name, price, payments, false, remarks);
+        }
     }
 
     public record ReportTransaction(
@@ -498,7 +527,16 @@ public class PostgresRepository {
             BigDecimal amount,
             String method,
             LocalDate date,
-            String memo) {
+            String memo,
+            String transferFromName) {
+        public ReportTransaction(
+                String type,
+                BigDecimal amount,
+                String method,
+                LocalDate date,
+                String memo) {
+            this(type, amount, method, date, memo, null);
+        }
     }
 
     private record ReportLot(int lotNumber, BigDecimal price, boolean paidInFull, String name) {
@@ -757,6 +795,8 @@ public class PostgresRepository {
             int previousLotNumber = (int) previousTransactions.getFirst().get("lotNumber");
             String previousType = (String) previousTransactions.getFirst().get("type");
             UUID previousOwner = (UUID) previousTransactions.getFirst().get("transferFrom");
+            boolean editingSameHistoricalTransaction = previousLotNumber == lotNumber
+                    && previousType.equals(transaction.transactionType());
             if (transferFrom != null) {
                 UUID ownerBeforeTransfer = "TRANSFER".equals(previousType)
                         ? latestLotOwner(lotNumber, transaction.id()) : existingClientId;
@@ -800,11 +840,13 @@ public class PostgresRepository {
             if ("CANCEL".equals(transaction.transactionType())) {
                 requireActivePurchase(clientId, lotNumber, transaction.id(), index);
             } else if ("PURCHASE".equals(transaction.transactionType())
-                    && existingClientId != null && !existingClientId.equals(clientId)) {
+                    && existingClientId != null && !existingClientId.equals(clientId)
+                    && !editingSameHistoricalTransaction) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "Transaction " + (index + 1) + ": lot " + lotNumber + " belongs to another client");
             } else if (!Set.of("PURCHASE", "CANCEL").contains(transaction.transactionType())
-                    && existingClientId != null && !existingClientId.equals(clientId)) {
+                    && existingClientId != null && !existingClientId.equals(clientId)
+                    && !editingSameHistoricalTransaction) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "Transaction " + (index + 1) + ": lot " + lotNumber + " belongs to another client");
             }

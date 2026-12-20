@@ -19,11 +19,13 @@
         col.name { width: 19%; }
         col.price { width: 10%; }
         col.payment { width: 10%; }
-        col.remarks { width: 22%; }
+        col.paid-full { width: 5%; }
+        col.remarks { width: 17%; }
         th, td { border: 1px solid #252a27; padding: 7px 8px; text-align: center; vertical-align: middle; overflow-wrap: anywhere; }
         thead th { background: #f7f7f3; font-weight: 600; }
         tbody td { height: 54px; }
         td.name, td.remarks { text-align: left; }
+        td.paid-full { font-family: system-ui, sans-serif; font-size: 1.1rem; font-weight: 700; }
         .payment-type { font-weight: 700; }
         .payment-amount { white-space: nowrap; }
         .report-page { margin-bottom: 24px; padding: 18px; background: white; }
@@ -71,7 +73,7 @@
         <a href="/">Home</a>
     </nav>
     <div class="report-toolbar">
-        <p>Purchase and Payment appear in the four payment columns. Refunds, Cancels, memos, and additional payments appear in Remarks. PDFs are split into pages of 10 records.</p>
+        <p>Purchase and Payment appear in the four payment columns. Paid-in-full lots are checked. Transfers show the previous owner's name and date in Remarks; refunds, cancels, memos, and additional payments also appear there. PDFs are split into pages of 10 records.</p>
         <a class="report-pdf-button" href="/api/admin/reports/individual-payment-record.pdf" target="_blank" rel="noopener">
             Open PDF
         </a>
@@ -102,6 +104,7 @@
             <td class="name">${escapeHtml(lot.name)}</td>
             <td>${escapeHtml(money(lot.price))}</td>
             ${payments}
+            <td class="paid-full">${lot.paidInFull ? '✓' : ''}</td>
             <td class="remarks">${escapeHtml(lot.remarks)}</td>
         </tr>`;
     };
@@ -119,7 +122,7 @@
                         <colgroup>
                             <col class="lot"><col class="name"><col class="price">
                             <col class="payment"><col class="payment"><col class="payment"><col class="payment">
-                            <col class="remarks">
+                            <col class="paid-full"><col class="remarks">
                         </colgroup>
                         <thead>
                             <tr>
@@ -127,6 +130,7 @@
                                 <th scope="col" rowspan="2">NAME</th>
                                 <th scope="col" rowspan="2">PRICE</th>
                                 <th scope="colgroup" colspan="4">PAYMENT RECORD</th>
+                                <th scope="col" rowspan="2">PAID IN FULL</th>
                                 <th scope="col" rowspan="2">REMARK</th>
                             </tr>
                             <tr>
@@ -138,7 +142,7 @@
                         </thead>
                         <tbody>${pageLots.length
                 ? pageLots.map(renderLot).join('')
-                : '<tr><td colspan="8">No lots found.</td></tr>'}</tbody>
+                : '<tr><td colspan="9">No lots found.</td></tr>'}</tbody>
                     </table>
                 </div>
             </section>`).join('');

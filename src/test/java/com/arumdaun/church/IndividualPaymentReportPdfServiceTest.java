@@ -8,6 +8,7 @@ import java.util.List;
 
 import com.lowagie.text.DocumentException;
 import com.lowagie.text.pdf.PdfReader;
+import com.lowagie.text.pdf.parser.PdfTextExtractor;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -46,6 +47,24 @@ class IndividualPaymentReportPdfServiceTest {
         PdfReader reader = new PdfReader(pdf);
         try {
             assertEquals(1, reader.getNumberOfPages());
+        } finally {
+            reader.close();
+        }
+    }
+
+    @Test
+    void generatesPdfForPaidInFullLot() throws IOException, DocumentException {
+        List<PostgresRepository.IndividualPaymentReportLot> lots = List.of(
+                new PostgresRepository.IndividualPaymentReportLot(
+                        240, "송정숙 / Jung Sook Song", new BigDecimal("700"), List.of(), true, ""));
+
+        PdfReader reader = new PdfReader(service.generate(lots));
+        try {
+            assertEquals(1, reader.getNumberOfPages());
+            String pageText = new PdfTextExtractor(reader).getTextFromPage(1);
+            String normalizedText = pageText.replaceAll("\\s+", " ");
+            assertTrue(normalizedText.contains("PAID IN FULL"), pageText);
+            assertTrue(normalizedText.contains("Jung Sook Song"), pageText);
         } finally {
             reader.close();
         }

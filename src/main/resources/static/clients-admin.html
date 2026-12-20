@@ -20,6 +20,14 @@
         table { width: 100%; border-collapse: collapse; }
         th, td { padding: 10px 12px; border-bottom: 1px solid #d9e1e6; text-align: left; }
         th { position: sticky; top: 0; z-index: 1; background: #e8eef2; }
+        th .sort-control {
+            display: inline-flex; align-items: center; gap: 6px; padding: 0;
+            border-radius: 0; background: transparent; color: inherit; font-weight: 700;
+        }
+        th .sort-control::after { content: '↕'; color: #64727a; }
+        th[aria-sort="ascending"] .sort-control::after { content: '↑'; color: #176b45; }
+        th[aria-sort="descending"] .sort-control::after { content: '↓'; color: #176b45; }
+        th .sort-control:focus-visible { outline: 2px solid #176b45; outline-offset: 3px; }
         td.actions-cell { display: flex; gap: 8px; white-space: nowrap; }
         td.actions-cell button { padding: 7px 10px; }
         form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding: 24px; background: white; }
@@ -104,7 +112,24 @@
         <div class="table-scroll">
             <table>
                 <thead>
-                    <tr><th>Actions</th><th>Name</th><th>Address</th><th>Phone 1</th><th>Lots Owned</th><th>Client ID</th></tr>
+                    <tr id="client-sort-headers">
+                        <th scope="col">Actions</th>
+                        <th scope="col" data-sort-header="name" aria-sort="ascending">
+                            <button class="sort-control" type="button" data-sort-column="name">Name</button>
+                        </th>
+                        <th scope="col" data-sort-header="address">
+                            <button class="sort-control" type="button" data-sort-column="address">Address</button>
+                        </th>
+                        <th scope="col" data-sort-header="phone1">
+                            <button class="sort-control" type="button" data-sort-column="phone1">Phone 1</button>
+                        </th>
+                        <th scope="col" data-sort-header="purchasedLotIds">
+                            <button class="sort-control" type="button" data-sort-column="purchasedLotIds">Lots Owned</button>
+                        </th>
+                        <th scope="col" data-sort-header="id">
+                            <button class="sort-control" type="button" data-sort-column="id">Client ID</button>
+                        </th>
+                    </tr>
                 </thead>
                 <tbody id="client-rows"></tbody>
             </table>
@@ -136,11 +161,71 @@
         const cityStateAndZip = [client.city, stateAndZip].filter(Boolean).join(', ');
         return [client.streetAddress, cityStateAndZip].filter(Boolean).join(', ');
     };
+    const sortText = (left, right, numeric = true) => {
+        const leftValue = String(left ?? '').trim();
+        const rightValue = String(right ?? '').trim();
+        return leftValue.localeCompare(rightValue, undefined, { sensitivity: 'base', numeric });
+    };
+    const sortLotNumbers = (left, right) => {
+        const parseLots = value => String(value ?? '').match(/\d+/g)?.map(Number) || [];
+        const leftLots = parseLots(left);
+        const rightLots = parseLots(right);
+        if (!leftLots.length || !rightLots.length) return leftLots.length ? -1 : rightLots.length ? 1 : 0;
+        for (let index = 0; index < Math.min(leftLots.length, rightLots.length); index++) {
+            if (leftLots[index] !== rightLots[index]) return leftLots[index] - rightLots[index];
+        }
+        return leftLots.length - rightLots.length;
+    };
+    const clientSortValue = {
+        name: client => clientName(client),
+        address: client => clientAddress(client),
+        phone1: client => String(client.phone1 ?? '').replace(/\D/g, ''),
+        purchasedLotIds: client => client.purchasedLotIds,
+        id: client => client.id
+    };
+    const compareClientValues = {
+        name: (left, right) => sortText(left, right, false),
+        address: (left, right) => sortText(left, right),
+        phone1: (left, right) => sortText(left, right),
+        purchasedLotIds: (left, right) => sortLotNumbers(left, right),
+        id: (left, right) => sortText(left, right)
+    };
     const money = DisplayFormats.formatMoney;
     const message = value => document.querySelector('#message').textContent = value;
+    let clientsForTable = [];
     let editingClientId = null;
     let transactionsForClient = [];
     let clientsForTransfers = [];
+    let clientSort = { column: 'name', direction: 1 };
+
+    const renderClients = clients => {
+        const getValue = clientSortValue[clientSort.column];
+        const compare = compareClientValues[clientSort.column];
+        const sortedClients = clients.map((client, index) => ({ client, index }))
+            .sort((left, right) => {
+                const leftValue = getValue(left.client);
+                const rightValue = getValue(right.client);
+                const leftMissing = clientSort.column === 'purchasedLotIds'
+                    ? !String(leftValue ?? '').match(/\d/)
+                    : !String(leftValue ?? '').trim();
+                const rightMissing = clientSort.column === 'purchasedLotIds'
+                    ? !String(rightValue ?? '').match(/\d/)
+                    : !String(rightValue ?? '').trim();
+                if (leftMissing !== rightMissing) return leftMissing ? 1 : -1;
+                return compare(leftValue, rightValue) * clientSort.direction || left.index - right.index;
+            })
+            .map(({ client }) => client);
+        clientRows.innerHTML = sortedClients.length ? sortedClients.map(client => `<tr>
+            <td class="actions-cell">
+                <button type="button" data-edit-client="${escapeHtml(client.id)}">View / Edit</button>
+            </td>
+            <td>${escapeHtml(clientName(client))}</td>
+            <td>${escapeHtml(clientAddress(client))}</td>
+            <td>${escapeHtml(DisplayFormats.formatPhone(client.phone1))}</td>
+            <td>${escapeHtml(client.purchasedLotIds)}</td>
+            <td>${escapeHtml(client.id)}</td>
+        </tr>`).join('') : '<tr><td colspan="6">No active clients found.</td></tr>';
+    };
 
     const readResponse = async (response, fallback) => {
         const text = await response.text();
@@ -156,30 +241,46 @@
         return result;
     };
 
+    const updateSortHeaders = () => {
+        document.querySelectorAll('[data-sort-header]').forEach(header => {
+            const column = header.dataset.sortHeader;
+            const active = column === clientSort.column;
+            const direction = clientSort.direction === 1 ? 'ascending' : 'descending';
+            header.setAttribute('aria-sort', active ? direction : 'none');
+            const button = header.querySelector('[data-sort-column]');
+            const label = button.textContent.trim();
+            const nextDirection = clientSort.direction === 1 ? 'descending' : 'ascending';
+            button.setAttribute('aria-label', active
+                ? `${label}, sorted ${direction}. Activate to sort ${nextDirection}`
+                : `Sort by ${label} ascending`);
+        });
+    };
+    updateSortHeaders();
+
+    document.querySelector('#client-sort-headers').addEventListener('click', event => {
+        const control = event.target.closest('[data-sort-column]');
+        if (!control) return;
+        const column = control.dataset.sortColumn;
+        clientSort = {
+            column,
+            direction: clientSort.column === column ? -clientSort.direction : 1
+        };
+        updateSortHeaders();
+        renderClients(clientsForTable);
+    });
+
     const loadClients = async () => {
         listMessage.textContent = 'Loading clients...';
         try {
             const clients = await readResponse(
                 await fetch('/api/admin/clients', { cache: 'no-store' }),
                 'Unable to load clients.');
+            clientsForTable = clients;
             clientsForTransfers = clients;
-            clientRows.innerHTML = clients.length ? clients
-                .sort((left, right) => clientName(left).localeCompare(
-                    clientName(right), undefined, { sensitivity: 'base' }))
-                .map(client => {
-                return `<tr>
-                    <td class="actions-cell">
-                        <button type="button" data-edit-client="${escapeHtml(client.id)}">View / Edit</button>
-                    </td>
-                    <td>${escapeHtml(clientName(client))}</td>
-                    <td>${escapeHtml(clientAddress(client))}</td>
-                    <td>${escapeHtml(DisplayFormats.formatPhone(client.phone1))}</td>
-                    <td>${escapeHtml(client.purchasedLotIds)}</td>
-                    <td>${escapeHtml(client.id)}</td>
-                </tr>`;
-            }).join('') : '<tr><td colspan="6">No active clients found.</td></tr>';
+            renderClients(clients);
             listMessage.textContent = `${clients.length} client${clients.length === 1 ? '' : 's'} loaded.`;
         } catch (error) {
+            clientsForTable = [];
             clientRows.replaceChildren();
             listMessage.textContent = error.message || 'Unable to load clients.';
         }
