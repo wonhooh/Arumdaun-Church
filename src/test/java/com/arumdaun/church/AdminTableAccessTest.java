@@ -261,6 +261,62 @@ class AdminTableAccessTest {
     }
 
     @Test
+    void transferTransactionRequiresDirectionAndOtherClient() throws Exception {
+        UUID clientId = UUID.randomUUID();
+        Client savedClient = new Client(clientId, "김민수", "Kim", "Minsoo", "", "010-1234",
+                "", "", "", "", "");
+        when(repository.createClientWithTransactions(any(), any())).thenReturn(savedClient);
+        String request = """
+                {
+                  "client": {
+                    "koreanName": "김민수",
+                    "englishSurname": "Kim",
+                    "englishGivenName": "Minsoo",
+                    "phone1": "010-1234"
+                  },
+                  "transactions": [{
+                    "transactionType": "TRANSFER",
+                    "lotNumber": 1,
+                    "transactionDate": "2026-11-07",
+                    "transferDirection": "OUT",
+                    "otherClientId": "%s"
+                  }]
+                }
+                """.formatted(UUID.randomUUID());
+
+        mockMvc.perform(post("/api/admin/clients/with-transactions")
+                        .header("Authorization", ADMIN_AUTHORIZATION)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(request))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(clientId.toString()));
+
+        verify(repository).createClientWithTransactions(any(), any());
+
+        String missingTransferDetails = """
+                {
+                  "client": {
+                    "koreanName": "김민수",
+                    "englishSurname": "Kim",
+                    "englishGivenName": "Minsoo",
+                    "phone1": "010-1234"
+                  },
+                  "transactions": [{
+                    "transactionType": "TRANSFER",
+                    "lotNumber": 1,
+                    "transactionDate": "2026-11-07"
+                  }]
+                }
+                """;
+        mockMvc.perform(post("/api/admin/clients/with-transactions")
+                        .header("Authorization", ADMIN_AUTHORIZATION)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(missingTransferDetails))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Transaction 1: choose a transfer direction and client"));
+    }
+
+    @Test
     void clientEditCanAppendTransactionsAndRequiresAdmin() throws Exception {
         UUID clientId = UUID.randomUUID();
         Client savedClient = new Client(clientId, "김민수", "Kim", "Minsoo", "", "010-1234",
@@ -484,6 +540,26 @@ class AdminTableAccessTest {
                 .andExpect(jsonPath("$.memo").value("Paid by family"));
 
         verify(repository).updateAdminTransaction(transactionId, request);
+    }
+
+    @Test
+    void lotTransactionHistoryRequiresAdmin() throws Exception {
+        UUID transactionId = UUID.randomUUID();
+        when(repository.getLotTransactions(7)).thenReturn(List.of(java.util.Map.of(
+                "id", transactionId,
+                "transactionType", "PAYMENT",
+                "transactionDate", "2026-11-07")));
+
+        mockMvc.perform(get("/api/admin/lots/7/transactions"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/api/admin/lots/7/transactions")
+                        .header("Authorization", ADMIN_AUTHORIZATION))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(transactionId.toString()))
+                .andExpect(jsonPath("$[0].transactionType").value("PAYMENT"));
+
+        verify(repository).getLotTransactions(7);
     }
 
     @Test

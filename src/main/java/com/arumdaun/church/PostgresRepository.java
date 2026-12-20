@@ -38,7 +38,7 @@ public class PostgresRepository {
     private static final Map<String, TableSpec> ADMIN_TABLES = Map.of(
             "clients", new TableSpec("id", List.of("id")),
             "lots", new TableSpec("lot_number", List.of("lot_number")),
-            "transactions", new TableSpec("id", List.of("lot_number", "transaction_date")));
+            "transactions", new TableSpec("id", List.of("transaction_date")));
 
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
@@ -59,7 +59,11 @@ public class PostgresRepository {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Table not found");
         }
         List<AdminColumn> tableColumns = loadAdminColumns(tableName);
-        List<String> columns = tableColumns.stream().map(AdminColumn::name).toList();
+        List<String> columns = new ArrayList<>(tableColumns.stream().map(AdminColumn::name).toList());
+        if ("transactions".equals(tableName)) {
+            columns.remove("transaction_date");
+            columns.addFirst("transaction_date");
+        }
         String orderBy = table.sortColumns().stream().map(PostgresRepository::quoteIdentifier)
             .collect(java.util.stream.Collectors.joining(", "));
         String sql = "SELECT " + columns.stream().map(PostgresRepository::quoteIdentifier)
@@ -189,6 +193,22 @@ public class PostgresRepository {
             executeCsvUpserts(connection, sql, values);
             return null;
         });
+        if ("transactions".equals(tableName)) {
+            int lotNumberIndex = columns.indexOf("lot_number");
+            if (lotNumberIndex >= 0) {
+                Set<Integer> affectedLotNumbers = new HashSet<>();
+                for (List<Object> row : values) {
+                    if (row.get(lotNumberIndex) instanceof Number number) {
+                        affectedLotNumbers.add(number.intValue());
+                    }
+                }
+                for (int lotNumber : affectedLotNumbers) {
+                    if (hasLotOwnershipHistory(lotNumber)) {
+                        updateLotOwnership(lotNumber);
+                    }
+                }
+            }
+        }
         return new TableUploadResult(tableName, values.size());
     }
 
@@ -486,10 +506,11 @@ public class PostgresRepository {
 
     public List<Map<String, Object>> getClientTransactions(UUID clientId) {
         return jdbcTemplate.query("""
-                SELECT t.id, t.transaction_type, t.lot_number, t.amount, t.method, t.transaction_date, t.memo
+                SELECT t.id, t.transaction_type, t.lot_number, t.amount, t.method, t.transaction_date, t.memo,
+                       t.client_id, t.transaction_to
                 FROM transactions t
                 JOIN lots l ON l.lot_number = t.lot_number
-                WHERE t.client_id = ?
+                WHERE t.client_id = ? OR t.transaction_to = ?
                 ORDER BY t.transaction_date, t.id
                 """, (rs, rowNum) -> {
             String type = rs.getString("transaction_type");
@@ -501,30 +522,76 @@ public class PostgresRepository {
             row.put("transactionDate", rs.getDate("transaction_date").toLocalDate());
             row.put("method", rs.getString("method") == null ? "" : rs.getString("method"));
             row.put("memo", rs.getString("memo") == null ? "" : rs.getString("memo"));
+            row.put("transactionFrom", "TRANSFER".equals(type)
+                    ? rs.getObject("client_id", UUID.class) : null);
+            row.put("transactionTo", rs.getObject("transaction_to", UUID.class));
             return row;
-        }, clientId);
+        }, clientId, clientId);
+    }
+
+    public List<Map<String, Object>> getLotTransactions(int lotNumber) {
+        return jdbcTemplate.query("""
+                SELECT id, client_id, transaction_type, lot_number, transaction_to,
+                       amount, method, transaction_date, memo
+                FROM transactions
+                WHERE lot_number = ?
+                ORDER BY transaction_date, id
+                """, (rs, rowNum) -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", rs.getObject("id", UUID.class));
+            row.put("clientId", rs.getObject("client_id", UUID.class));
+            row.put("transactionType", rs.getString("transaction_type"));
+            row.put("lotNumber", rs.getInt("lot_number"));
+            row.put("transactionTo", rs.getObject("transaction_to", UUID.class));
+            row.put("amount", rs.getBigDecimal("amount"));
+            row.put("method", rs.getString("method") == null ? "" : rs.getString("method"));
+            row.put("transactionDate", rs.getDate("transaction_date").toLocalDate());
+            row.put("memo", rs.getString("memo") == null ? "" : rs.getString("memo"));
+            return row;
+        }, lotNumber);
     }
 
     @Transactional
     public void deleteClientTransaction(UUID clientId, UUID transactionId) {
-        Integer lotNumber = jdbcTemplate.query("""
-                SELECT lot_number
+        List<Map<String, Object>> transactionRows = jdbcTemplate.query("""
+                SELECT lot_number, transaction_type, client_id
                 FROM transactions
-                WHERE id = ? AND client_id = ?
+                WHERE id = ? AND (client_id = ? OR transaction_to = ?)
                 FOR UPDATE
-                """, rs -> rs.next() ? rs.getInt("lot_number") : null, transactionId, clientId);
-        if (lotNumber == null) {
+                """, (rs, rowNum) -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("lotNumber", rs.getInt("lot_number"));
+            row.put("type", rs.getString("transaction_type"));
+            row.put("transferFrom", rs.getObject("client_id", UUID.class));
+            return row;
+        },
+                transactionId, clientId, clientId, clientId);
+        if (transactionRows.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND,
                     "Transaction not found for this client");
         }
+        int lotNumber = (int) transactionRows.getFirst().get("lotNumber");
+        String transactionType = (String) transactionRows.getFirst().get("type");
+        UUID previousOwner = (UUID) transactionRows.getFirst().get("transferFrom");
 
         int deleted = jdbcTemplate.update(
-                "DELETE FROM transactions WHERE id = ? AND client_id = ?", transactionId, clientId);
+                """
+                DELETE FROM transactions
+                WHERE id = ? AND (client_id = ? OR transaction_to = ?)
+                """, transactionId, clientId, clientId);
         if (deleted != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Transaction changed before it could be removed; reload and try again");
         }
-        updateLotOwnership(lotNumber);
+        if ("TRANSFER".equals(transactionType) && !hasLotOwnershipHistory(lotNumber)) {
+            jdbcTemplate.update("""
+                    UPDATE lots
+                    SET client_id = ?, transferred_from = NULL, transfer_date = NULL
+                    WHERE lot_number = ?
+                    """, previousOwner, lotNumber);
+        } else {
+            updateLotOwnership(lotNumber);
+        }
     }
 
     @Transactional
@@ -544,18 +611,28 @@ public class PostgresRepository {
                 transaction.amount(),
                 transaction.transactionDate(),
                 transaction.method(),
-                transaction.memo());
+                transaction.memo(),
+                transaction.transferDirection(),
+                transaction.otherClientId());
         saveTransactions(clientId, List.of(transactionWithId));
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("id", transactionId);
         result.put("clientId", clientId);
         result.put("transactionType", transaction.transactionType());
         result.put("lotNumber", transaction.lotNumber());
-        result.put("amount", "CANCEL".equals(transaction.transactionType())
+        result.put("amount", Set.of("CANCEL", "TRANSFER").contains(transaction.transactionType())
                 ? BigDecimal.ZERO : transaction.amount());
         result.put("method", transaction.method());
         result.put("transactionDate", transaction.transactionDate());
         result.put("memo", transaction.memo() == null ? "" : transaction.memo());
+        if ("TRANSFER".equals(transaction.transactionType())) {
+            UUID transferFrom = "OUT".equals(transaction.transferDirection())
+                    ? clientId : transaction.otherClientId();
+            UUID transferTo = "OUT".equals(transaction.transferDirection())
+                    ? transaction.otherClientId() : clientId;
+            result.put("transactionFrom", transferFrom);
+            result.put("transactionTo", transferTo);
+        }
         return result;
     }
 
@@ -595,7 +672,47 @@ public class PostgresRepository {
             }
             UUID existingClientId = jdbcTemplate.queryForObject(
                     "SELECT client_id FROM lots WHERE lot_number = ?", UUID.class, lotNumber);
+            UUID transferFrom = null;
+            UUID transferTo = null;
+            if ("TRANSFER".equals(transaction.transactionType())) {
+                if (transaction.otherClientId() == null
+                        || transaction.transferDirection() == null
+                        || !Set.of("OUT", "IN").contains(transaction.transferDirection())) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "Transaction " + (index + 1) + ": choose a transfer direction and client");
+                }
+                if (transaction.otherClientId().equals(clientId)) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "Transaction " + (index + 1) + ": choose a different client for the transfer");
+                }
+                Boolean otherClientExists = jdbcTemplate.queryForObject("""
+                        SELECT EXISTS (
+                            SELECT 1 FROM clients WHERE id = ? AND deleted = FALSE
+                        )
+                        """, Boolean.class, transaction.otherClientId());
+                if (!Boolean.TRUE.equals(otherClientExists)) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                            "Transaction " + (index + 1) + ": the selected client does not exist");
+                }
+                transferFrom = "OUT".equals(transaction.transferDirection()) ? clientId : transaction.otherClientId();
+                transferTo = "OUT".equals(transaction.transferDirection()) ? transaction.otherClientId() : clientId;
+            }
+
             if (transaction.id() == null) {
+                if (transferFrom != null) {
+                    if (!transferFrom.equals(existingClientId)) {
+                        throw new ResponseStatusException(HttpStatus.CONFLICT,
+                                "Transaction " + (index + 1) + ": lot " + lotNumber
+                                        + " is not owned by the transfer-from client");
+                    }
+                    insertTransferTransaction(transaction, lotNumber, transferFrom, transferTo);
+                    jdbcTemplate.update("""
+                            UPDATE lots
+                            SET client_id = ?, transferred_from = ?, transfer_date = ?
+                            WHERE lot_number = ?
+                            """, transferTo, transferFrom, Date.valueOf(transaction.transactionDate()), lotNumber);
+                    continue;
+                }
                 if ("PURCHASE".equals(transaction.transactionType())) {
                     if (assignedLots.contains(lotNumber)
                             || (existingClientId != null && !existingClientId.equals(clientId))) {
@@ -621,12 +738,64 @@ public class PostgresRepository {
                 continue;
             }
 
-            Integer previousLotNumber = jdbcTemplate.query("""
-                    SELECT lot_number FROM transactions WHERE id = ? AND client_id = ? FOR UPDATE
-                    """, rs -> rs.next() ? rs.getInt("lot_number") : null, transaction.id(), clientId);
-            if (previousLotNumber == null) {
+            List<Map<String, Object>> previousTransactions = jdbcTemplate.query("""
+                    SELECT lot_number, transaction_type, client_id
+                    FROM transactions
+                    WHERE id = ? AND (client_id = ? OR transaction_to = ?)
+                    FOR UPDATE
+                    """, (rs, rowNum) -> {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("lotNumber", rs.getInt("lot_number"));
+                row.put("type", rs.getString("transaction_type"));
+                row.put("transferFrom", rs.getObject("client_id", UUID.class));
+                return row;
+            }, transaction.id(), clientId, clientId);
+            if (previousTransactions.isEmpty()) {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "Transaction " + (index + 1) + " was not found for this client");
+            }
+            int previousLotNumber = (int) previousTransactions.getFirst().get("lotNumber");
+            String previousType = (String) previousTransactions.getFirst().get("type");
+            UUID previousOwner = (UUID) previousTransactions.getFirst().get("transferFrom");
+            if (transferFrom != null) {
+                UUID ownerBeforeTransfer = "TRANSFER".equals(previousType)
+                        ? latestLotOwner(lotNumber, transaction.id()) : existingClientId;
+                if (!transferFrom.equals(ownerBeforeTransfer)) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                            "Transaction " + (index + 1) + ": lot " + lotNumber
+                                    + " is not owned by the transfer-from client");
+                }
+                jdbcTemplate.update("""
+                        UPDATE transactions
+                        SET client_id = ?, transaction_type = 'TRANSFER', lot_number = ?,
+                            transaction_to = ?, amount = 0, method = ?,
+                            transaction_date = ?, memo = ?
+                        WHERE id = ? AND (client_id = ? OR transaction_to = ?)
+                        """, transferFrom, lotNumber, transferTo, transaction.method(),
+                        Date.valueOf(transaction.transactionDate()),
+                        transaction.memo() == null ? "" : transaction.memo(),
+                        transaction.id(), clientId, clientId);
+                if (previousLotNumber != lotNumber) {
+                    if ("TRANSFER".equals(previousType) && !hasLotOwnershipHistory(previousLotNumber)) {
+                        jdbcTemplate.update("""
+                                UPDATE lots
+                                SET client_id = ?, transferred_from = NULL, transfer_date = NULL
+                                WHERE lot_number = ?
+                                """, previousOwner, previousLotNumber);
+                    } else {
+                        updateLotOwnership(previousLotNumber);
+                    }
+                }
+                jdbcTemplate.update("""
+                        UPDATE lots
+                        SET client_id = ?, transferred_from = ?, transfer_date = ?
+                        WHERE lot_number = ?
+                        """, transferTo, transferFrom, Date.valueOf(transaction.transactionDate()), lotNumber);
+                continue;
+            }
+            if ("TRANSFER".equals(previousType)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Transfer transactions must remain a Transfer; edit its direction or client instead");
             }
             if ("CANCEL".equals(transaction.transactionType())) {
                 requireActivePurchase(clientId, lotNumber, transaction.id(), index);
@@ -641,15 +810,17 @@ public class PostgresRepository {
             }
             jdbcTemplate.update("""
                     UPDATE transactions
-                    SET transaction_type = ?, lot_number = ?, amount = ?, method = ?, transaction_date = ?, memo = ?
-                    WHERE id = ? AND client_id = ?
-                    """, transaction.transactionType(), lotNumber,
+                    SET client_id = ?, transaction_type = ?, lot_number = ?, transaction_to = NULL,
+                        amount = ?, method = ?, transaction_date = ?, memo = ?
+                    WHERE id = ? AND (client_id = ? OR transaction_to = ?)
+                    """, clientId, transaction.transactionType(), lotNumber,
                     "CANCEL".equals(transaction.transactionType()) || transaction.amount() == null
                             ? BigDecimal.ZERO : transaction.amount(),
                     transaction.method(), Date.valueOf(transaction.transactionDate()),
-                    transaction.memo() == null ? "" : transaction.memo(), transaction.id(), clientId);
+                    transaction.memo() == null ? "" : transaction.memo(),
+                    transaction.id(), clientId, clientId);
             updateLotOwnership(previousLotNumber);
-            if (!previousLotNumber.equals(lotNumber)) {
+            if (previousLotNumber != lotNumber) {
                 updateLotOwnership(lotNumber);
             }
         }
@@ -678,25 +849,62 @@ public class PostgresRepository {
         }
     }
 
-    private void updateLotOwnership(int lotNumber) {
-        List<Map<String, Object>> latestOwnership = jdbcTemplate.query("""
-                SELECT transaction_type, client_id
+    private UUID latestLotOwner(int lotNumber, UUID excludedTransactionId) {
+        return jdbcTemplate.query("""
+                SELECT transaction_type, client_id, transaction_to
                 FROM transactions
-                WHERE lot_number = ? AND transaction_type IN ('PURCHASE', 'CANCEL')
+                WHERE lot_number = ?
+                  AND transaction_type IN ('PURCHASE', 'CANCEL', 'TRANSFER')
+                  AND (CAST(? AS UUID) IS NULL OR id <> CAST(? AS UUID))
                 ORDER BY transaction_date DESC,
-                         CASE WHEN transaction_type = 'CANCEL' THEN 1 ELSE 0 END DESC,
+                         CASE WHEN transaction_type = 'TRANSFER' THEN 2
+                              WHEN transaction_type = 'CANCEL' THEN 1 ELSE 0 END DESC,
                          id DESC
                 LIMIT 1
-                """, (rs, rowNum) -> {
+                """, rs -> {
+            if (!rs.next()) {
+                return null;
+            }
+            return switch (rs.getString("transaction_type")) {
+                case "PURCHASE" -> rs.getObject("client_id", UUID.class);
+                case "TRANSFER" -> rs.getObject("transaction_to", UUID.class);
+                default -> null;
+            };
+        }, lotNumber, excludedTransactionId, excludedTransactionId);
+    }
+
+    private boolean hasLotOwnershipHistory(int lotNumber) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM transactions
+                    WHERE lot_number = ?
+                      AND transaction_type IN ('PURCHASE', 'CANCEL', 'TRANSFER')
+                )
+                """, Boolean.class, lotNumber));
+    }
+
+    private void updateLotOwnership(int lotNumber) {
+        UUID clientId = latestLotOwner(lotNumber, null);
+        Map<String, Object> latestTransfer = jdbcTemplate.query("""
+                SELECT client_id, transaction_date
+                FROM transactions
+                WHERE lot_number = ? AND transaction_type = 'TRANSFER'
+                ORDER BY transaction_date DESC, id DESC
+                LIMIT 1
+                """, rs -> {
+            if (!rs.next()) {
+                return Map.of();
+            }
             Map<String, Object> row = new LinkedHashMap<>();
-            row.put("type", rs.getString("transaction_type"));
-            row.put("clientId", rs.getObject("client_id", UUID.class));
+            row.put("from", rs.getObject("client_id", UUID.class));
+            row.put("date", rs.getDate("transaction_date"));
             return row;
         }, lotNumber);
-        UUID clientId = !latestOwnership.isEmpty() && "PURCHASE".equals(latestOwnership.getFirst().get("type"))
-                ? (UUID) latestOwnership.getFirst().get("clientId")
-                : null;
-        jdbcTemplate.update("UPDATE lots SET client_id = ? WHERE lot_number = ?", clientId, lotNumber);
+        jdbcTemplate.update("""
+                UPDATE lots
+                SET client_id = ?, transferred_from = ?, transfer_date = ?
+                WHERE lot_number = ?
+                """, clientId, latestTransfer.get("from"), latestTransfer.get("date"), lotNumber);
     }
 
     private void insertTransaction(
@@ -706,10 +914,26 @@ public class PostgresRepository {
             BigDecimal amount) {
         jdbcTemplate.update("""
                 INSERT INTO transactions (
-                    client_id, transaction_type, lot_number, amount, method, transaction_date, memo)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                        client_id, transaction_type, lot_number, transaction_to,
+                    amount, method, transaction_date, memo)
+                    VALUES (?, ?, ?, NULL, ?, ?, ?, ?)
                 """, clientId, transaction.transactionType(), lotNumber, amount,
                 transaction.method(), Date.valueOf(transaction.transactionDate()),
+                transaction.memo() == null ? "" : transaction.memo());
+    }
+
+    private void insertTransferTransaction(
+            CemeteryController.TransactionRequest transaction,
+            Integer lotNumber,
+            UUID transferFrom,
+            UUID transferTo) {
+        jdbcTemplate.update("""
+                INSERT INTO transactions (
+                    client_id, transaction_type, lot_number, transaction_to,
+                    amount, method, transaction_date, memo)
+                VALUES (?, 'TRANSFER', ?, ?, 0, ?, ?, ?)
+                """, transferFrom, lotNumber, transferTo, transaction.method(),
+                Date.valueOf(transaction.transactionDate()),
                 transaction.memo() == null ? "" : transaction.memo());
     }
 
@@ -717,7 +941,6 @@ public class PostgresRepository {
         UUID id = UUID.randomUUID();
         String memberId = request.memberId() == null ? "" : String.valueOf(request.memberId());
         String streetAddress = request.streetAddress() == null ? "" : request.streetAddress();
-        String middleName = request.englishMiddleName() == null ? "" : request.englishMiddleName();
         String phone2 = request.phone2() == null ? "" : request.phone2();
         String city = request.city() == null ? "" : request.city();
         String state = request.state() == null ? "" : request.state();
@@ -728,7 +951,7 @@ public class PostgresRepository {
                     phone1, phone2, street_1, street_2, city, state, zip_code)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, id, memberId, request.koreanName(), request.englishSurname(),
-                request.englishGivenName(), middleName, request.phone1(), phone2,
+                request.englishGivenName(), request.englishMiddleName(), request.phone1(), phone2,
                 streetAddress, "", city, state, zipCode);
         return clientFromRequest(id, request);
     }
@@ -736,7 +959,6 @@ public class PostgresRepository {
     public Client updateClient(UUID clientId, CemeteryController.ClientRequest request) {
         String memberId = request.memberId() == null ? "" : String.valueOf(request.memberId());
         String streetAddress = request.streetAddress() == null ? "" : request.streetAddress();
-        String middleName = request.englishMiddleName() == null ? "" : request.englishMiddleName();
         String phone2 = request.phone2() == null ? "" : request.phone2();
         String city = request.city() == null ? "" : request.city();
         String state = request.state() == null ? "" : request.state();
@@ -748,7 +970,8 @@ public class PostgresRepository {
                     state = ?, zip_code = ?
                 WHERE id = ?
                 """, memberId, request.koreanName(), request.englishSurname(), request.englishGivenName(),
-                middleName, request.phone1(), phone2, streetAddress, "", city, state, zipCode, clientId);
+                request.englishMiddleName(), request.phone1(), phone2, streetAddress, "", city, state, zipCode,
+                clientId);
         if (updated == 0) {
             throw new IllegalArgumentException("Client not found: " + clientId);
         }

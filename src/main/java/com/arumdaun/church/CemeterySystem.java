@@ -106,8 +106,8 @@ public class CemeterySystem implements Serializable {
 
     public String getOwnedLotIds(UUID clientId) {
         StringBuilder result = new StringBuilder();
-        for (Purchase purchase : getActivePurchasesForClient(clientId)) {
-            for (CemeteryLot lot : purchase.getLots()) {
+        for (CemeteryLot lot : lots.values()) {
+            if (clientId.equals(lot.getClientId())) {
                 if (result.length() > 0) {
                     result.append(", ");
                 }

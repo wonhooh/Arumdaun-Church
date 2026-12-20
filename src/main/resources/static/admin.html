@@ -51,16 +51,18 @@
             border-radius: 8px;
             background: #687780;
         }
-        .lot-editor { max-width: 640px; margin: 12px 0 24px; padding: 20px; background: white; }
-        .lot-editor form { margin-top: 16px; }
+        .lot-editor { margin: 12px 0 24px; padding: 20px; background: white; }
+        .lot-editor form { max-width: 640px; margin-top: 16px; }
         .lot-editor-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
         .lot-editor .checkbox-field { display: flex; align-items: center; gap: 10px; }
         .lot-editor .checkbox-field input { width: auto; }
+        .lot-transactions { margin-top: 24px; padding-top: 20px; border-top: 1px solid #d9e1e6; }
+        .lot-transactions .table-scroll { max-height: 360px; }
         .transaction-editor { max-width: 760px; margin: 12px 0 24px; padding: 20px; background: white; }
         .transaction-editor form { margin-top: 16px; }
         .transaction-section { margin-top: 24px; padding-top: 20px; border-top: 1px solid #d9e1e6; }
         .transaction-list { display: grid; gap: 8px; overflow-x: auto; }
-        .transaction-entry { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(100px, .7fr) minmax(140px, 1fr) minmax(130px, .9fr) minmax(120px, .8fr) minmax(160px, 1.2fr) auto; gap: 8px; align-items: end; min-width: 1050px; padding: 12px; border: 1px solid #d9e1e6; border-radius: 6px; }
+        .transaction-entry { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(100px, .7fr) minmax(140px, 1fr) minmax(130px, .9fr) minmax(120px, .8fr) minmax(160px, 1.2fr) minmax(145px, 1fr) minmax(180px, 1.2fr) auto; gap: 8px; align-items: end; min-width: 1450px; padding: 12px; border: 1px solid #d9e1e6; border-radius: 6px; }
         .transaction-entry label { min-width: 0; }
         .transaction-entry input, .transaction-entry select { box-sizing: border-box; width: 100%; min-width: 0; }
         .transaction-entry .transaction-amount-label { white-space: nowrap; }
@@ -122,6 +124,18 @@
                     <button id="cancel-lot-edit" type="button">Close</button>
                 </div>
             </form>
+            <section id="lot-transactions" class="lot-transactions" aria-labelledby="lot-transactions-heading" hidden>
+                <h3 id="lot-transactions-heading">Transactions for lot <span id="lot-transactions-number"></span></h3>
+                <p id="lot-transactions-message" role="status" aria-live="polite"></p>
+                <div class="table-scroll">
+                    <table>
+                        <thead>
+                            <tr><th>Date</th><th>Type</th><th>Amount</th><th>Method</th><th>Memo</th><th>Transaction ID</th><th>Transfer From Client ID</th></tr>
+                        </thead>
+                        <tbody id="lot-transactions-rows"></tbody>
+                    </table>
+                </div>
+            </section>
         </section>
         <section id="admin-transaction-editor" class="transaction-editor" aria-labelledby="admin-transaction-editor-heading" hidden>
             <h3 id="admin-transaction-editor-heading">View / Edit transaction</h3>
@@ -135,12 +149,23 @@
                         <option value="PAYMENT">Payment</option>
                         <option value="REFUND">Refund</option>
                         <option value="CANCEL">Cancel</option>
+                        <option value="TRANSFER">Transfer</option>
                     </select>
                 </label>
                 <label>Lot number <input name="lotNumber" type="number" min="1" max="500" step="1" required></label>
                 <label>Amount <input name="amount" type="number" min="0" step="0.01" required></label>
                 <label>Method <input name="method"></label>
                 <label>Date <input name="transactionDate" type="date" required></label>
+                <label class="transaction-transfer-field" hidden>Direction
+                    <select name="transferDirection">
+                        <option value="OUT">Transfer out</option>
+                        <option value="IN">Transfer in</option>
+                    </select>
+                </label>
+                <label class="transaction-transfer-field" hidden>
+                    <span id="admin-transfer-client-label">Transfer to</span>
+                    <select name="otherClientId"></select>
+                </label>
                 <label class="wide">Memo <input name="memo" maxlength="2000"></label>
                 <div class="wide actions">
                     <button type="submit">Save transaction</button>
@@ -162,20 +187,76 @@
     const horizontalScroll = document.querySelector('#table-horizontal-scroll');
     const lotEditor = document.querySelector('#lot-editor');
     const lotEditorForm = document.querySelector('#lot-editor-form');
+    const lotTransactionsPanel = document.querySelector('#lot-transactions');
+    const lotTransactionsRows = document.querySelector('#lot-transactions-rows');
     const adminTransactionEditor = document.querySelector('#admin-transaction-editor');
     const adminTransactionForm = document.querySelector('#admin-transaction-editor-form');
     let editingLotNumber = null;
     let editingAdminTransactionId = null;
     let selectedTable = null;
+    let adminClients = null;
     const escapeHtml = value => String(value ?? '').replace(/[&<>'\"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '\"': '&quot;' }[character]));
     const moneyColumns = new Set(['price', 'total_price', 'amount_paid', 'amount', 'refund_amount']);
     const dateColumns = new Set(['date', 'transaction_date', 'cancellation_date', 'deleted_date']);
+    const loadAdminClients = async () => {
+        if (adminClients) return adminClients;
+        const response = await fetch('/api/admin/clients', { cache: 'no-store' });
+        if (!response.ok) throw new Error('Unable to load clients for the transfer.');
+        adminClients = await response.json();
+        return adminClients;
+    };
+    const updateAdminTransferFields = () => {
+        const isTransfer = adminTransactionForm.elements.transactionType.value === 'TRANSFER';
+        document.querySelectorAll('.transaction-transfer-field')
+            .forEach(field => { field.hidden = !isTransfer; });
+        adminTransactionForm.elements.otherClientId.required = isTransfer;
+        document.querySelector('#admin-transfer-client-label').textContent =
+            adminTransactionForm.elements.transferDirection.value === 'OUT' ? 'Transfer to' : 'Transfer from';
+        const amount = adminTransactionForm.elements.amount;
+        amount.disabled = isTransfer || adminTransactionForm.elements.transactionType.value === 'CANCEL';
+        amount.required = !amount.disabled;
+        if (amount.disabled) amount.value = '0';
+    };
+    adminTransactionForm.elements.transactionType.addEventListener('change', updateAdminTransferFields);
+    adminTransactionForm.elements.transferDirection.addEventListener('change', updateAdminTransferFields);
     const formatTableValue = (value, column) => {
         if (value === null || value === undefined) return '';
         if (moneyColumns.has(column)) return DisplayFormats.formatMoney(value);
         if (dateColumns.has(column) || column.endsWith('_date')) return DisplayFormats.formatDate(value);
         if (column === 'phone1' || column === 'phone2') return DisplayFormats.formatPhone(value);
         return Array.isArray(value) ? value.join(', ') : value;
+    };
+    const showLotTransactions = async lotNumber => {
+        adminTransactionEditor.hidden = true;
+        lotTransactionsPanel.hidden = false;
+        document.querySelector('#lot-transactions-number').textContent = lotNumber;
+        document.querySelector('#lot-transactions-message').textContent = 'Loading transactions...';
+        lotTransactionsRows.replaceChildren();
+        try {
+            const response = await fetch(`/api/admin/lots/${encodeURIComponent(lotNumber)}/transactions`);
+            const transactions = await response.json().catch(() => []);
+            if (!response.ok) {
+                throw new Error(transactions.detail || 'Unable to load lot transactions.');
+            }
+            lotTransactionsRows.innerHTML = transactions.length
+                ? transactions.map(transaction => `<tr>
+                    <td>${escapeHtml(DisplayFormats.formatDate(transaction.transactionDate))}</td>
+                    <td>${escapeHtml(transaction.transactionType)}</td>
+                    <td>${escapeHtml(DisplayFormats.formatMoney(transaction.amount))}</td>
+                    <td>${escapeHtml(transaction.method)}</td>
+                    <td>${escapeHtml(transaction.memo)}</td>
+                    <td>${escapeHtml(transaction.id)}</td>
+                    <td>${escapeHtml(transaction.transactionType === 'TRANSFER' ? transaction.clientId : '')}</td>
+                </tr>`).join('')
+                : '<tr><td colspan="8">No transactions recorded for this lot.</td></tr>';
+            document.querySelector('#lot-transactions-message').textContent =
+                `${transactions.length} transaction${transactions.length === 1 ? '' : 's'} loaded in date order.`;
+        } catch (error) {
+            lotTransactionsRows.replaceChildren();
+            document.querySelector('#lot-transactions-message').textContent =
+                error.message || 'Unable to load lot transactions.';
+        }
+        lotTransactionsPanel.scrollIntoView({ behavior: 'smooth', block: 'center' });
     };
     const updateHorizontalScroll = () => {
         const maxScroll = Math.max(0, tableContainer.scrollWidth - tableContainer.clientWidth);
@@ -205,11 +286,14 @@
             const hasTransactionActions = data.name === 'transactions';
             const hasRowActions = hasClientActions || hasLotActions || hasTransactionActions;
             lotEditor.hidden = true;
+            lotTransactionsPanel.hidden = true;
             adminTransactionEditor.hidden = true;
             document.querySelector('#selected-table-title').textContent =
                 `${data.name.charAt(0).toUpperCase()}${data.name.slice(1)}`;
             document.querySelector('#admin-table-head').innerHTML =
-                `<tr>${hasRowActions ? '<th scope="col">Actions</th>' : ''}${data.columns.map(column => `<th scope="col">${escapeHtml(column)}</th>`).join('')}</tr>`;
+                `<tr>${hasRowActions ? '<th scope="col">Actions</th>' : ''}${data.columns.map(column =>
+                    `<th scope="col">${escapeHtml(column === 'transaction_to' ? 'transfer_to' : column)}</th>`
+                ).join('')}</tr>`;
             document.querySelector('#admin-table-body').innerHTML = data.rows.length
                 ? data.rows.map(row => {
                     const cells = row.map((value, index) =>
@@ -218,8 +302,7 @@
                     const rowId = row[data.columns.indexOf(hasLotActions ? 'lot_number' : 'id')];
                     let actions = '';
                     if (hasClientActions) {
-                        actions = `<a href="/clients-admin.html?clientId=${encodeURIComponent(rowId)}">View / Edit</a>
-                            <button type="button" data-delete-client="${escapeHtml(rowId)}">Delete</button>`;
+                        actions = `<a href="/clients-admin.html?clientId=${encodeURIComponent(rowId)}">View / Edit</a>`;
                     } else if (hasLotActions) {
                         actions = `<button type="button" data-edit-lot="${escapeHtml(rowId)}">View / Edit</button>`;
                     } else if (hasTransactionActions) {
@@ -251,26 +334,11 @@
         }
     };
     tableButtons.forEach(button => button.addEventListener('click', () => showTable(button)));
-    tableContainer.addEventListener('click', event => {
-        const deleteClientButton = event.target.closest('[data-delete-client]');
-        if (deleteClientButton && selectedTable?.name === 'clients') {
-            if (!confirm('Delete this client? The record will be hidden but retained in the database.')) return;
-            deleteClientButton.disabled = true;
-            fetch(`/api/admin/clients/${encodeURIComponent(deleteClientButton.dataset.deleteClient)}`, {
-                method: 'DELETE'
-            }).then(async response => {
-                const result = await response.json().catch(() => ({}));
-                if (!response.ok) throw new Error(result.detail || result.message || 'Unable to delete client.');
-                await showTable(document.querySelector('[data-table="clients"]'));
-            }).catch(error => {
-                deleteClientButton.disabled = false;
-                tableMessage.textContent = error.message || 'Unable to delete client.';
-            });
-            return;
-        }
+    tableContainer.addEventListener('click', async event => {
         const editLotButton = event.target.closest('[data-edit-lot]');
         if (editLotButton && selectedTable?.name === 'lots') {
             showLotEditor(editLotButton.dataset.editLot);
+            await showLotTransactions(editLotButton.dataset.editLot);
             return;
         }
         const button = event.target.closest('[data-edit-admin-transaction]');
@@ -289,6 +357,34 @@
         adminTransactionForm.elements.method.value = value('method') ?? '';
         adminTransactionForm.elements.transactionDate.value = value('transaction_date') ?? '';
         adminTransactionForm.elements.memo.value = value('memo') ?? '';
+        const isTransfer = value('transaction_type') === 'TRANSFER';
+        if (isTransfer) {
+            try {
+                const clients = await loadAdminClients();
+                const currentClientId = String(value('client_id'));
+                const transactionFrom = currentClientId;
+                const transactionTo = String(value('transaction_to'));
+                const direction = transactionFrom === currentClientId ? 'OUT' : 'IN';
+                const otherClientId = direction === 'OUT' ? transactionTo : transactionFrom;
+                adminTransactionForm.elements.otherClientId.innerHTML =
+                    `<option value="">Choose client</option>${clients
+                        .filter(client => client.id !== currentClientId)
+                        .map(client => `<option value="${escapeHtml(client.id)}">${escapeHtml([
+                            client.koreanName,
+                            [client.englishGivenName, client.englishMiddleName, client.englishSurname]
+                                .filter(Boolean).join(' ')
+                        ].filter(Boolean).join(' / '))}</option>`).join('')}`;
+                adminTransactionForm.elements.transferDirection.value = direction;
+                adminTransactionForm.elements.otherClientId.value = otherClientId;
+            } catch (error) {
+                document.querySelector('#admin-transaction-editor-message').textContent =
+                    error.message || 'Unable to load clients for the transfer.';
+                return;
+            }
+        } else {
+            adminTransactionForm.elements.otherClientId.innerHTML = '';
+        }
+        updateAdminTransferFields();
         document.querySelector('#admin-transaction-editor-message').textContent = '';
         adminTransactionEditor.hidden = false;
         adminTransactionEditor.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -313,10 +409,15 @@
                     body: JSON.stringify({
                         transactionType: type,
                         lotNumber: Number(adminTransactionForm.elements.lotNumber.value),
-                        amount: type === 'CANCEL' ? 0 : Number(adminTransactionForm.elements.amount.value),
+                        amount: ['CANCEL', 'TRANSFER'].includes(type)
+                            ? 0 : Number(adminTransactionForm.elements.amount.value),
                         method: adminTransactionForm.elements.method.value,
                         transactionDate: adminTransactionForm.elements.transactionDate.value,
-                        memo: adminTransactionForm.elements.memo.value
+                        memo: adminTransactionForm.elements.memo.value,
+                        transferDirection: type === 'TRANSFER'
+                            ? adminTransactionForm.elements.transferDirection.value : null,
+                        otherClientId: type === 'TRANSFER'
+                            ? adminTransactionForm.elements.otherClientId.value || null : null
                     })
                 });
             const responseText = await response.text();
@@ -406,6 +507,7 @@
                 .find(item => item.dataset.editLot === editingLotNumber);
             if (updatedLotButton) {
                 showLotEditor(updatedLotButton.dataset.editLot);
+                await showLotTransactions(updatedLotButton.dataset.editLot);
                 document.querySelector('#lot-editor-message').textContent = 'Lot saved.';
             }
         } catch (error) {

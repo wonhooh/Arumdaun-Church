@@ -42,6 +42,16 @@ class CemeterySystemTest {
     }
 
     @Test
+    void ownedLotIdsFollowCurrentLotOwnerAfterTransfer() {
+        system.addClient(OTHER_CLIENT_ID, "박지민", "Park", "Jimin", "", "010-5678", null);
+        system.purchaseLots(CLIENT_ID, List.of("A-1"), 0, PURCHASE_DATE);
+        system.getLot("A-1").setClientId(OTHER_CLIENT_ID);
+
+        assertEquals("None", system.getOwnedLotIds(CLIENT_ID));
+        assertEquals("A-1", system.getOwnedLotIds(OTHER_CLIENT_ID));
+    }
+
+    @Test
     void purchaseRejectsMissingClientMissingLotAndSoldLot() {
         assertThrows(IllegalArgumentException.class,
                 () -> system.purchaseLots(UNKNOWN_CLIENT_ID, List.of("A-1"), 0, PURCHASE_DATE));

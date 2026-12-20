@@ -64,6 +64,11 @@ public class CemeteryController {
         return repository.getAvailableLots(clientId);
     }
 
+    @GetMapping("/api/admin/lots/{lotNumber}/transactions")
+    public List<Map<String, Object>> adminLotTransactions(@PathVariable int lotNumber) {
+        return repository.getLotTransactions(lotNumber);
+    }
+
     @GetMapping("/api/admin/reports/individual-payment-record")
     public List<PostgresRepository.IndividualPaymentReportLot> individualPaymentReport() {
         return repository.getIndividualPaymentReport();
@@ -316,17 +321,24 @@ public class CemeteryController {
     }
 
     private void validateTransactions(List<TransactionRequest> transactions) {
-        Set<String> validTypes = Set.of("PURCHASE", "PAYMENT", "REFUND", "CANCEL");
+        Set<String> validTypes = Set.of("PURCHASE", "PAYMENT", "REFUND", "CANCEL", "TRANSFER");
         for (int index = 0; index < transactions.size(); index++) {
             TransactionRequest transaction = transactions.get(index);
             String prefix = "Transaction " + (index + 1) + ": ";
             if (transaction == null || transaction.transactionType() == null
                     || !validTypes.contains(transaction.transactionType())) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                        prefix + "choose Purchase, Payment, or Refund");
+                        prefix + "choose Purchase, Payment, Refund, Cancel, or Transfer");
             }
             if (transaction.transactionDate() == null) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, prefix + "date is required");
+            }
+            if ("TRANSFER".equals(transaction.transactionType())
+                    && (transaction.transferDirection() == null
+                            || !Set.of("OUT", "IN").contains(transaction.transferDirection())
+                            || transaction.otherClientId() == null)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        prefix + "choose a transfer direction and client");
             }
             BigDecimal amount = transaction.amount() == null ? BigDecimal.ZERO : transaction.amount();
             if (amount.signum() < 0) {
@@ -456,7 +468,19 @@ public class CemeteryController {
             BigDecimal amount,
             LocalDate transactionDate,
             String method,
-            String memo) {
+            String memo,
+            String transferDirection,
+            UUID otherClientId) {
+        public TransactionRequest(
+                UUID id,
+                String transactionType,
+                Integer lotNumber,
+                BigDecimal amount,
+                LocalDate transactionDate,
+                String method,
+                String memo) {
+            this(id, transactionType, lotNumber, amount, transactionDate, method, memo, null, null);
+        }
     }
 
     public record LotRequest(String lotNumber, double price, String information) {
