@@ -53,6 +53,19 @@ public class PostgresRepository {
         return true;
     }
 
+    public Map<Integer, Boolean> getLotAssignmentStatuses() {
+        return jdbcTemplate.query("""
+                SELECT lot_number, client_id IS NOT NULL AS assigned
+                FROM lots
+                """, resultSet -> {
+            Map<Integer, Boolean> statuses = new LinkedHashMap<>();
+            while (resultSet.next()) {
+                statuses.put(resultSet.getInt("lot_number"), resultSet.getBoolean("assigned"));
+            }
+            return statuses;
+        });
+    }
+
     public AdminTableData getAdminTableData(String tableName) {
         TableSpec table = ADMIN_TABLES.get(tableName);
         if (table == null) {
@@ -61,8 +74,17 @@ public class PostgresRepository {
         List<AdminColumn> tableColumns = loadAdminColumns(tableName);
         List<String> columns = new ArrayList<>(tableColumns.stream().map(AdminColumn::name).toList());
         if ("transactions".equals(tableName)) {
-            columns.remove("transaction_date");
-            columns.addFirst("transaction_date");
+            List<String> preferredColumns = List.of(
+                    "lot_number", "transaction_date", "transaction_type", "amount", "method");
+            List<String> orderedColumns = new ArrayList<>();
+            for (String column : preferredColumns) {
+                if (columns.remove(column)) {
+                    orderedColumns.add(column);
+                }
+            }
+            orderedColumns.addAll(columns);
+            columns.clear();
+            columns.addAll(orderedColumns);
         }
         String orderBy = table.sortColumns().stream().map(PostgresRepository::quoteIdentifier)
             .collect(java.util.stream.Collectors.joining(", "));
@@ -411,6 +433,51 @@ public class PostgresRepository {
                 "price", rs.getBigDecimal("price")), clientId);
     }
 
+    public List<UnpaidLot> getUnpaidLots() {
+        return jdbcTemplate.query("""
+                WITH latest_purchases AS (
+                    SELECT DISTINCT ON (lot_number) lot_number, transaction_date, id
+                    FROM transactions
+                    WHERE transaction_type = 'PURCHASE'
+                    ORDER BY lot_number, transaction_date DESC, id DESC
+                ),
+                net_payments AS (
+                    SELECT t.lot_number,
+                           SUM(CASE t.transaction_type
+                                   WHEN 'PURCHASE' THEN t.amount
+                                   WHEN 'PAYMENT' THEN t.amount
+                                   WHEN 'REFUND' THEN -t.amount
+                                   ELSE 0
+                               END) AS amount_paid
+                    FROM transactions t
+                    LEFT JOIN latest_purchases p ON p.lot_number = t.lot_number
+                    WHERE t.transaction_type IN ('PURCHASE', 'PAYMENT', 'REFUND')
+                      AND (
+                          p.lot_number IS NULL
+                          OR t.transaction_date > p.transaction_date
+                          OR (t.transaction_date = p.transaction_date AND t.id >= p.id)
+                      )
+                    GROUP BY t.lot_number
+                )
+                SELECT l.lot_number, l.price, c.korean_name, c.given_name, c.middle_name, c.surname,
+                       GREATEST(l.price - COALESCE(n.amount_paid, 0), 0) AS outstanding_balance
+                FROM lots l
+                JOIN clients c ON c.id = l.client_id
+                LEFT JOIN net_payments n ON n.lot_number = l.lot_number
+                WHERE l.client_id IS NOT NULL
+                  AND l.paid_in_full = FALSE
+                ORDER BY l.lot_number
+                """, (rs, rowNum) -> new UnpaidLot(
+                rs.getInt("lot_number"),
+                formatClientName(
+                        rs.getString("korean_name"),
+                        rs.getString("given_name"),
+                        rs.getString("middle_name"),
+                        rs.getString("surname")),
+                rs.getBigDecimal("price"),
+                rs.getBigDecimal("outstanding_balance")));
+    }
+
     public List<IndividualPaymentReportLot> getIndividualPaymentReport() {
         List<ReportLot> lots = jdbcTemplate.query("""
                 SELECT l.lot_number, l.price, l.paid_in_full,
@@ -419,19 +486,15 @@ public class PostgresRepository {
                 LEFT JOIN clients c ON c.id = l.client_id
                 ORDER BY l.lot_number
                 """, (rs, rowNum) -> {
-            String koreanName = rs.getString("korean_name");
-            String englishName = java.util.stream.Stream.of(
-                    rs.getString("given_name"), rs.getString("middle_name"), rs.getString("surname"))
-                    .filter(name -> name != null && !name.isBlank())
-                    .collect(java.util.stream.Collectors.joining(" "));
-            String name = java.util.stream.Stream.of(koreanName, englishName)
-                    .filter(value -> value != null && !value.isBlank())
-                    .collect(java.util.stream.Collectors.joining(" / "));
             return new ReportLot(
                     rs.getInt("lot_number"),
                     rs.getBigDecimal("price"),
                     rs.getBoolean("paid_in_full"),
-                    name);
+                    formatClientName(
+                            rs.getString("korean_name"),
+                            rs.getString("given_name"),
+                            rs.getString("middle_name"),
+                            rs.getString("surname")));
         });
 
         Map<Integer, List<ReportTransaction>> transactionsByLot = new LinkedHashMap<>();
@@ -490,6 +553,19 @@ public class PostgresRepository {
         }).toList();
     }
 
+    private static String formatClientName(
+            String koreanName,
+            String givenName,
+            String middleName,
+            String surname) {
+        String englishName = java.util.stream.Stream.of(givenName, middleName, surname)
+                .filter(name -> name != null && !name.isBlank())
+                .collect(java.util.stream.Collectors.joining(" "));
+        return java.util.stream.Stream.of(koreanName, englishName)
+                .filter(value -> value != null && !value.isBlank())
+                .collect(java.util.stream.Collectors.joining(" / "));
+    }
+
     private static String formatReportTransaction(String type, ReportTransaction transaction) {
         if ("TRANSFER".equals(type)) {
             String transferFromName = transaction.transferFromName() == null
@@ -537,6 +613,9 @@ public class PostgresRepository {
                 String memo) {
             this(type, amount, method, date, memo, null);
         }
+    }
+
+    public record UnpaidLot(int lotNumber, String name, BigDecimal price, BigDecimal outstandingBalance) {
     }
 
     private record ReportLot(int lotNumber, BigDecimal price, boolean paidInFull, String name) {
@@ -587,6 +666,74 @@ public class PostgresRepository {
             row.put("memo", rs.getString("memo") == null ? "" : rs.getString("memo"));
             return row;
         }, lotNumber);
+    }
+
+    public LotVerificationSnapshot getLotVerificationSnapshot(int lotNumber) {
+        List<LotVerificationSnapshot> lots = jdbcTemplate.query("""
+               SELECT l.lot_number, l.price, l.paid_in_full, l.information,
+                      c.korean_name, c.surname, c.given_name, c.middle_name
+               FROM lots l
+               LEFT JOIN clients c ON c.id = l.client_id
+               WHERE l.lot_number = ?
+               """, (rs, rowNum) -> {
+           String englishName = List.of(
+                   nullToEmpty(rs.getString("given_name")),
+                   nullToEmpty(rs.getString("middle_name")),
+                   nullToEmpty(rs.getString("surname")))
+                   .stream()
+                   .filter(part -> !part.isBlank())
+                   .collect(java.util.stream.Collectors.joining(" "));
+           String koreanName = rs.getString("korean_name");
+           String name = koreanName == null || koreanName.isBlank()
+                   ? englishName
+                   : englishName.isBlank() ? koreanName : koreanName + " / " + englishName;
+           return new LotVerificationSnapshot(
+                   rs.getInt("lot_number"),
+                   name,
+                   rs.getBigDecimal("price"),
+                   rs.getBoolean("paid_in_full"),
+                   rs.getString("information"),
+                   List.of());
+        }, lotNumber);
+        if (lots.isEmpty()) {
+           throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Lot not found");
+        }
+
+        List<VerificationTransaction> transactions = jdbcTemplate.query("""
+               SELECT transaction_type, transaction_date, amount, method, memo
+               FROM transactions
+               WHERE lot_number = ?
+               ORDER BY transaction_date, id
+               """, (rs, rowNum) -> new VerificationTransaction(
+               rs.getString("transaction_type"),
+               rs.getDate("transaction_date").toLocalDate(),
+               rs.getBigDecimal("amount"),
+               rs.getString("method"),
+               rs.getString("memo")), lotNumber);
+        LotVerificationSnapshot lot = lots.getFirst();
+        return new LotVerificationSnapshot(
+               lot.lotNumber(), lot.name(), lot.price(), lot.paidInFull(), lot.information(), transactions);
+    }
+
+    private static String nullToEmpty(String value) {
+        return value == null ? "" : value;
+    }
+
+    public record LotVerificationSnapshot(
+           int lotNumber,
+           String name,
+           BigDecimal price,
+           boolean paidInFull,
+           String information,
+           List<VerificationTransaction> transactions) {
+    }
+
+    public record VerificationTransaction(
+           String type,
+           LocalDate date,
+           BigDecimal amount,
+           String method,
+           String memo) {
     }
 
     @Transactional
@@ -769,8 +916,12 @@ public class PostgresRepository {
                         "CANCEL".equals(transaction.transactionType()) ? BigDecimal.ZERO
                                 : transaction.amount() == null ? BigDecimal.ZERO : transaction.amount());
                 if ("PURCHASE".equals(transaction.transactionType())) {
+                    updateLotForPurchase(
+                            lotNumber,
+                            transaction.amount() == null ? BigDecimal.ZERO : transaction.amount());
                     jdbcTemplate.update("UPDATE lots SET client_id = ? WHERE lot_number = ?", clientId, lotNumber);
                 } else if ("CANCEL".equals(transaction.transactionType())) {
+                    jdbcTemplate.update("UPDATE lots SET paid_in_full = FALSE WHERE lot_number = ?", lotNumber);
                     jdbcTemplate.update("UPDATE lots SET client_id = NULL WHERE lot_number = ?", lotNumber);
                 }
                 continue;
@@ -865,6 +1016,13 @@ public class PostgresRepository {
             if (previousLotNumber != lotNumber) {
                 updateLotOwnership(lotNumber);
             }
+            if ("PURCHASE".equals(transaction.transactionType())) {
+                updateLotForPurchase(
+                        lotNumber,
+                        transaction.amount() == null ? BigDecimal.ZERO : transaction.amount());
+            } else if ("CANCEL".equals(transaction.transactionType())) {
+                jdbcTemplate.update("UPDATE lots SET paid_in_full = FALSE WHERE lot_number = ?", lotNumber);
+            }
         }
     }
 
@@ -947,6 +1105,14 @@ public class PostgresRepository {
                 SET client_id = ?, transferred_from = ?, transfer_date = ?
                 WHERE lot_number = ?
                 """, clientId, latestTransfer.get("from"), latestTransfer.get("date"), lotNumber);
+    }
+
+    private void updateLotForPurchase(int lotNumber, BigDecimal purchaseAmount) {
+        jdbcTemplate.update("""
+                UPDATE lots
+                SET price = ?, paid_in_full = TRUE
+                WHERE lot_number = ?
+                """, purchaseAmount, lotNumber);
     }
 
     private void insertTransaction(

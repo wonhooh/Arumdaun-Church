@@ -8,6 +8,7 @@ Spring Boot web application for managing Arumdaun Church cemetery lots, clients,
 - HTTP Basic-authenticated administration for lots, clients, and transactions
 - PostgreSQL persistence for clients, lots, purchases, payments, cancellations, and refunds
 - Admin table access for editing application data
+- Admin PDF-reference comparison for verifying lot records against reviewed source data
 - Individual Payment Record report in HTML and PDF formats
 - Shared date, phone, and currency formatting across the web interface and reports
 - Swagger/OpenAPI documentation for the REST API
@@ -54,13 +55,27 @@ payments from PostgreSQL.
 
 - `/` - Public landing page
 - `/admin.html` - Administrative tables and record editing
+- `/lot-reference.html` - Edit and compare structured PDF reference values by lot
+- `/lot-verification-status.html` - View verified and unverified PDF fields for all 500 lots
 - `/clients-admin.html` - Client management
 - `/individual-payment-report.html` - Individual Payment Record report
+- `/unpaid-lots.html` - Assigned lots whose saved paid-in-full status is false, with balances calculated as lot price less payments plus refunds since the latest purchase
 - `/swagger-ui/index.html` - Interactive Swagger API documentation
 
 The Individual Payment Record report is also available as a PDF at
 `/api/admin/reports/individual-payment-record.pdf`. Both the HTML and PDF reports divide records
 into pages of 10 lots.
+
+PDF reference data is stored in `data/pdf-lot-reference.json` by default. Set
+`CEMETERY_REFERENCE_DATA_PATH` to use a different writable file location. The reference page compares
+only fields included in each lot's `verifiedFields` list; unreviewed handwriting is not treated as
+authoritative. It includes all 500 lot numbers, with OCR candidate text, source-page numbers, and OCR
+confidence retained separately from verified fields. Machine readings are not treated as confirmed.
+Comparison is read-only for PostgreSQL, and discrepancies do not block navigation.
+Remarks are retained but excluded from comparisons; a null PDF name matches an empty database name.
+If a blank PDF name is manually verified and the local lot is unassigned, the status page marks that
+lot fully verified as unassigned in both sources.
+The public landing page links to PDF lot verification; access still requires admin credentials.
 
 ## Production Database Changes
 
@@ -69,6 +84,9 @@ When changing the database schema, update `src/main/resources/schema.sql` and en
 every startup. This file defines creation for new databases; it does not transform an older,
 incompatible schema. Back up existing databases before making structural changes and apply any
 required one-time data conversion separately.
+
+Startup does not reconcile lot prices or paid-in-full status from historical transactions.
+Entering or correcting a purchase through the application still updates the affected lot.
 
 The landing page displays available lots without prices and labels reserved lots as `Reserved`.
 Use the `View clients` button to open the admin client page. Administration pages and APIs require

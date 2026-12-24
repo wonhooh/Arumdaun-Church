@@ -15,7 +15,6 @@ CREATE TABLE IF NOT EXISTS clients (
     deleted BOOLEAN NOT NULL DEFAULT FALSE,
     deleted_date DATE
 );
-
 ALTER TABLE clients ALTER COLUMN middle_name DROP NOT NULL;
 
 CREATE TABLE IF NOT EXISTS lots (

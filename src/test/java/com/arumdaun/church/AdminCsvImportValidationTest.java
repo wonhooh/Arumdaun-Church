@@ -57,6 +57,32 @@ class AdminCsvImportValidationTest {
     }
 
     @Test
+    void putsTransactionActionsColumnsInRequestedOrder() throws Exception {
+        stubColumns("transactions", columns(
+                "id", "uuid",
+                "client_id", "uuid",
+                "transaction_type", "text",
+                "lot_number", "integer",
+                "amount", "numeric",
+                "method", "text",
+                "transaction_date", "date",
+                "memo", "text"));
+        ResultSet resultSet = mock(ResultSet.class);
+        when(resultSet.next()).thenReturn(false);
+        doAnswer(invocation -> {
+            ResultSetExtractor<?> extractor = invocation.getArgument(1);
+            return extractor.extractData(resultSet);
+        }).when(jdbcTemplate).query(anyString(), any(ResultSetExtractor.class));
+
+        PostgresRepository.AdminTableData data = repository.getAdminTableData("transactions");
+
+        assertEquals(List.of(
+                "lot_number", "transaction_date", "transaction_type", "amount", "method",
+                "id", "client_id", "memo"),
+                data.columns());
+    }
+
+    @Test
     void rejectsUnknownTableAndColumnsBeforeDatabaseWrite() {
         ResponseStatusException unknownTable = assertThrows(ResponseStatusException.class,
                 () -> repository.upsertAdminTableCsv("users", csv("id\nvalue\n")));

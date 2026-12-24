@@ -74,6 +74,11 @@ public class CemeteryController {
         return repository.getIndividualPaymentReport();
     }
 
+    @GetMapping("/api/admin/reports/unpaid-lots")
+    public List<PostgresRepository.UnpaidLot> unpaidLots() {
+        return repository.getUnpaidLots();
+    }
+
     @GetMapping(path = "/api/admin/reports/individual-payment-record.pdf", produces = MediaType.APPLICATION_PDF_VALUE)
     public ResponseEntity<byte[]> individualPaymentReportPdf() {
         try {

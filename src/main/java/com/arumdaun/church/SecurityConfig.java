@@ -17,7 +17,9 @@ public class SecurityConfig {
             .requestMatchers("/", "/index.html", "/api/health", "/swagger-ui.html",
                 "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                 .requestMatchers("/api/clients").hasRole("ADMIN")
-                .requestMatchers("/admin.html", "/clients-admin.html", "/individual-payment-report.html", "/api/admin/**").hasRole("ADMIN")
+                .requestMatchers("/admin.html", "/clients-admin.html", "/individual-payment-report.html",
+                        "/unpaid-lots.html",
+                        "/lot-reference.html", "/lot-verification-status.html", "/api/admin/**").hasRole("ADMIN")
                 .anyRequest().authenticated())
                 .httpBasic(httpBasic -> {
                 })

@@ -71,9 +71,114 @@ class AdminTableAccessTest {
     }
 
     @Test
+    void unpaidLotsReportRequiresAdminAndReturnsAssignedUnpaidLots() throws Exception {
+        when(repository.getUnpaidLots()).thenReturn(List.of(
+                new PostgresRepository.UnpaidLot(
+                        2, "Unpaid Client", new BigDecimal("900.00"), new BigDecimal("250.00"))));
+
+        mockMvc.perform(get("/api/admin/reports/unpaid-lots"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/api/admin/reports/unpaid-lots")
+                        .header("Authorization", ADMIN_AUTHORIZATION))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].lotNumber").value(2))
+                .andExpect(jsonPath("$[0].name").value("Unpaid Client"))
+                .andExpect(jsonPath("$[0].price").value(900.00))
+                .andExpect(jsonPath("$[0].outstandingBalance").value(250.00));
+    }
+
+    @Test
     void clientManagementPageRequiresAdmin() throws Exception {
         mockMvc.perform(get("/clients-admin.html"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void unpaidLotsPageRequiresAdmin() throws Exception {
+        mockMvc.perform(get("/unpaid-lots.html"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/unpaid-lots.html").header("Authorization", ADMIN_AUTHORIZATION))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Lots not paid in full")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("assigned lots")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Outstanding balance")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("Payment status"))))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "/admin.html?lotNumber=${encodeURIComponent(lot.lotNumber)}")));
+    }
+
+    @Test
+    void landingPageLinksToAdminPdfVerification() throws Exception {
+        mockMvc.perform(get("/index.html"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "href=\"/lot-reference.html\">PDF lot verification (Admin)")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "href=\"/unpaid-lots.html\">Lots not paid in full (Admin)")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "href=\"/lot-verification-status.html\">PDF verification status (Admin)")));
+    }
+
+    @Test
+    void lotEditorPageRequiresAdminAndIncludesLotNavigation() throws Exception {
+        mockMvc.perform(get("/admin.html"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/lot-reference.html"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/admin.html").header("Authorization", ADMIN_AUTHORIZATION))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Previous lot")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Next lot")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Jump to lot")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "const sortableTransactionColumns = new Set(")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "'lot_number', 'transaction_date', 'transaction_type', 'amount', 'method'")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "let transactionSort = { column: 'lot_number', direction: 1 }")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "class=\"wide transaction-payment-details\"")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "class=\"wide transaction-transfer-details\" hidden")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        ".transaction-editor input, .transaction-editor select")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "height: 42px;\n            min-height: 42px;")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "-webkit-appearance: none;")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "return left.originalIndex - right.originalIndex;")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "new URLSearchParams(window.location.search).get('lotNumber')")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "id=\"lot-editor-heading\">View / Edit lot</h3>\n            <div class=\"lot-navigation\"")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("price-and-paid wide")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("Showing lot "))));
+
+        mockMvc.perform(get("/lot-reference.html").header("Authorization", ADMIN_AUTHORIZATION))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("PDF lot verification")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("verifiedFields")));
+    }
+
+    @Test
+    void lotVerificationStatusPageRequiresAdmin() throws Exception {
+        mockMvc.perform(get("/lot-verification-status.html"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/lot-verification-status.html").header("Authorization", ADMIN_AUTHORIZATION))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "PDF lot verification status")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Overall status")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Verified fields")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Unverified fields")));
     }
 
     @Test

@@ -74,7 +74,7 @@ class PostgresRepositoryTransactionTest {
                 ORIGINAL_CLIENT_ID, null, "김민수", "Kim", "Minsoo", null, "010-1234",
                 null, null, null, null, null);
         CemeteryController.TransactionRequest transaction = new CemeteryController.TransactionRequest(
-                TRANSACTION_ID, "PURCHASE", 260, new BigDecimal("800"), TRANSACTION_DATE,
+                TRANSACTION_ID, "PURCHASE", 260, new BigDecimal("900"), TRANSACTION_DATE,
                 "Cash", "Corrected purchase amount");
 
         repository.updateClientWithTransactions(ORIGINAL_CLIENT_ID, client, List.of(transaction));
@@ -82,12 +82,18 @@ class PostgresRepositoryTransactionTest {
         org.mockito.ArgumentCaptor<Object[]> transactionArguments =
                 org.mockito.ArgumentCaptor.forClass(Object[].class);
         verify(jdbcTemplate).update(contains("UPDATE transactions"), transactionArguments.capture());
-        assertEquals(new BigDecimal("800"), transactionArguments.getValue()[3]);
+        assertEquals(new BigDecimal("900"), transactionArguments.getValue()[3]);
         org.mockito.ArgumentCaptor<Object[]> ownershipArguments =
                 org.mockito.ArgumentCaptor.forClass(Object[].class);
         verify(jdbcTemplate).update(contains("SET client_id = ?, transferred_from = ?, transfer_date = ?"),
                 ownershipArguments.capture());
         assertEquals(CURRENT_CLIENT_ID, ownershipArguments.getValue()[0]);
         assertEquals(ORIGINAL_CLIENT_ID, ownershipArguments.getValue()[1]);
+        org.mockito.ArgumentCaptor<Object[]> purchaseArguments =
+                org.mockito.ArgumentCaptor.forClass(Object[].class);
+        verify(jdbcTemplate).update(contains("SET price = ?, paid_in_full = TRUE"),
+                purchaseArguments.capture());
+        assertEquals(new BigDecimal("900"), purchaseArguments.getValue()[0]);
+        assertEquals(260, purchaseArguments.getValue()[1]);
     }
 }
