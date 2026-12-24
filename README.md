@@ -1,24 +1,28 @@
 # Arumdaun Cemetery
 
-Spring Boot web application for managing Arumdaun Church cemetery lots, clients, purchases, payments, cancellations, and refunds.
+Spring Boot web application for managing Arumdaun Church cemetery clients, lots, ownership, and transaction history.
+See [DESIGN.md](./DESIGN.md) for an overview of the application architecture and data model.
 
 ## Features
 
-- Public landing page with cemetery lot availability
-- HTTP Basic-authenticated administration for lots, clients, and transactions
-- PostgreSQL persistence for clients, lots, purchases, payments, cancellations, and refunds
-- Admin table access for editing application data
-- Admin PDF-reference comparison for verifying lot records against reviewed source data
+- Public landing page with application health status and links to administrative pages
+- HTTP Basic-authenticated client, lot, and transaction administration
+- PostgreSQL storage for clients, lots, and purchase, payment, refund, cancellation, and transfer transactions
+- CSV import and table editing tools for administrative data
 - Individual Payment Record report in HTML and PDF formats
-- Shared date, phone, and currency formatting across the web interface and reports
+- Lots with Payment Questions report for assigned lots whose recorded total does not match the saved lot price
+- PDF reference comparison and verification status for all 500 lots
+- Shared date, phone, and currency formatting
 - Swagger/OpenAPI documentation for the REST API
 
 ## Run Instructions
 
+Requirements: JDK 25 or newer, Maven, and a running PostgreSQL instance with a `cemetery` database.
+
 ### macOS / Linux
 
 ```bash
-cd /Users/wonhooh/GitHub/ArumdaunCemetery
+cd /path/to/ArumdaunCemetery
 chmod +x run.sh
 ./run.sh
 ```
@@ -30,12 +34,11 @@ cd C:\path\to\ArumdaunCemetery
 run.bat
 ```
 
-The application requires a Java Development Kit (JDK) 25 or newer and Maven. Start the Spring web application at `http://localhost:8080` with the run script.
+The run scripts start the application at `http://localhost:8080`.
 
-## Data Persistence
+## Data and Configuration
 
-The web application uses PostgreSQL. By default it connects to the `cemetery` database on
-`localhost:5432` as the local `wonhooh` PostgreSQL user. Override the connection with:
+The application stores clients, cemetery lots, and transaction history in PostgreSQL. By default, it connects to the `cemetery` database on `localhost:5432` as the local `wonhooh` PostgreSQL user. Configure connection and administrator credentials with environment variables:
 
 ```bash
 export CEMETERY_DB_URL=jdbc:postgresql://localhost:5432/cemetery
@@ -45,53 +48,34 @@ export CEMETERY_ADMIN_USERNAME=admin
 export CEMETERY_ADMIN_PASSWORD=your-password
 ```
 
-The database schema is defined in `src/main/resources/schema.sql`. Spring runs this idempotent
-script at startup for both new and existing databases. It creates missing tables and indexes without
-dropping existing data. Keep schema creation and defaults in this single file; update it whenever
-the application schema changes. The application reads clients, cemetery lots, purchases, and
-payments from PostgreSQL.
+The schema is defined in `src/main/resources/schema.sql`. Spring runs this script at startup. Its table and index creation is idempotent; it does not drop existing data or replace a general-purpose schema migration process. The script also reconciles current lot assignment and transfer details from ownership transactions.
 
-## Web Pages
+Each transaction belongs to one lot and has one of these types: `PURCHASE`, `PAYMENT`, `REFUND`, `CANCEL`, or `TRANSFER`. A zero amount is allowed; negative transaction amounts are rejected. Transaction amounts do not set a lot's price or `paid_in_full` value. Both are maintained separately through lot administration or supported data imports. Purchase, cancellation, and transfer transactions do affect lot assignment.
 
-- `/` - Public landing page
-- `/admin.html` - Administrative tables and record editing
-- `/lot-reference.html` - Edit and compare structured PDF reference values by lot
-- `/lot-verification-status.html` - View verified and unverified PDF fields for all 500 lots
-- `/clients-admin.html` - Client management
+## Web Pages and Reports
+
+- `/` - Public landing page and application health status
+- `/admin.html` - Administrative tables and lot editing
+- `/clients-admin.html` - Client and transaction management
 - `/individual-payment-report.html` - Individual Payment Record report
-- `/unpaid-lots.html` - Assigned lots whose saved paid-in-full status is false, with balances calculated as lot price less payments plus refunds since the latest purchase
+- `/unpaid-lots.html` - Lots with Payment Questions report
+- `/lot-reference.html` - Edit and compare reviewed PDF reference values by lot
+- `/lot-verification-status.html` - Verification status for all 500 lots
 - `/swagger-ui/index.html` - Interactive Swagger API documentation
 
-The Individual Payment Record report is also available as a PDF at
-`/api/admin/reports/individual-payment-record.pdf`. Both the HTML and PDF reports divide records
-into pages of 10 lots.
+Administrative pages and APIs require HTTP Basic authentication. The landing page, `/api/health`, and Swagger/OpenAPI endpoints are public. The default administrator is `admin` with password `change-me`; set both administrator environment variables before deployment.
 
-PDF reference data is stored in `data/pdf-lot-reference.json` by default. Set
-`CEMETERY_REFERENCE_DATA_PATH` to use a different writable file location. The reference page compares
-only fields included in each lot's `verifiedFields` list; unreviewed handwriting is not treated as
-authoritative. It includes all 500 lot numbers, with OCR candidate text, source-page numbers, and OCR
-confidence retained separately from verified fields. Machine readings are not treated as confirmed.
-Comparison is read-only for PostgreSQL, and discrepancies do not block navigation.
-Remarks are retained but excluded from comparisons; a null PDF name matches an empty database name.
-If a blank PDF name is manually verified and the local lot is unassigned, the status page marks that
-lot fully verified as unassigned in both sources.
-The public landing page links to PDF lot verification; access still requires admin credentials.
+The Individual Payment Record report is also available as a PDF at `/api/admin/reports/individual-payment-record.pdf`. The HTML report and PDF are paginated in groups of ten lots. On the same date, the report orders purchases before transfers and payments.
 
-## Production Database Changes
+The Lots with Payment Questions report lists assigned lots where the total of purchases and payments, less refunds, on or after the latest purchase date differs from the saved lot price. It reports the calculated total; it does not use the manually maintained `paid_in_full` flag to decide which lots to include.
 
-When changing the database schema, update `src/main/resources/schema.sql` and ensure its
-`CREATE TABLE IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS` statements remain safe to run on
-every startup. This file defines creation for new databases; it does not transform an older,
-incompatible schema. Back up existing databases before making structural changes and apply any
-required one-time data conversion separately.
+PDF reference data is stored in `data/pdf-lot-reference.json` by default. Set `CEMETERY_REFERENCE_DATA_PATH` to use a different writable file location. The reference page compares only fields included in each lot's `verifiedFields` list; unreviewed OCR candidates are not authoritative. The file retains OCR candidate text, source-page numbers, and confidence separately from verified values. Comparison is read-only for PostgreSQL; remarks are retained but excluded from comparisons. A null PDF name matches an empty database name. If a blank PDF name is manually verified and the local lot is unassigned, the status page marks that lot fully verified as unassigned in both sources.
 
-Startup does not reconcile lot prices or paid-in-full status from historical transactions.
-Entering or correcting a purchase through the application still updates the affected lot.
+## Database Changes
 
-The landing page displays available lots without prices and labels reserved lots as `Reserved`.
-Use the `View clients` button to open the admin client page. Administration pages and APIs require
-HTTP Basic authentication with the admin credentials above. The default username is `admin` and the
-default password is `change-me`; set both environment variables before deployment.
+Back up the database before structural changes. Update `src/main/resources/schema.sql` for new-database schema creation and keep its repeatable statements safe to run at startup. The script does not transform every older or incompatible schema; apply any required one-time conversion separately.
+
+Lot prices and paid-in-full status are not derived from transaction amounts. Purchase, cancellation, and transfer history is used to maintain lot assignment and transfer metadata.
 
 ## Development
 
