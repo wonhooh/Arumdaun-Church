@@ -5,6 +5,7 @@ import java.sql.Date;
 import java.sql.ResultSet;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -32,11 +33,11 @@ class PostgresRepositoryReportTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void unpaidLotsQueryIncludesOnlyAssignedLotsAndFormatsClientName() throws Exception {
+    void paymentQuestionLotsQueryIncludesAssignedLotsWithMismatchedTotalsAndFormatsClientName() throws Exception {
         ResultSet lot = mock(ResultSet.class);
         when(lot.getInt("lot_number")).thenReturn(240);
         when(lot.getBigDecimal("price")).thenReturn(new BigDecimal("700"));
-        when(lot.getBigDecimal("outstanding_balance")).thenReturn(new BigDecimal("250"));
+        when(lot.getBigDecimal("total_payments")).thenReturn(new BigDecimal("450"));
         when(lot.getString("korean_name")).thenReturn("송정숙");
         when(lot.getString("given_name")).thenReturn("Jung Sook");
         when(lot.getString("middle_name")).thenReturn("");
@@ -46,27 +47,35 @@ class PostgresRepositoryReportTest {
             return List.of(mapper.mapRow(lot, 0));
         }).when(jdbcTemplate).query(anyString(), any(RowMapper.class));
 
-        PostgresRepository.UnpaidLot unpaidLot = repository.getUnpaidLots().getFirst();
+        PostgresRepository.PaymentQuestionLot lotWithPaymentQuestion =
+                repository.getLotsWithPaymentQuestions().getFirst();
 
-        assertEquals(240, unpaidLot.lotNumber());
-        assertEquals("송정숙 / Jung Sook Song", unpaidLot.name());
-        assertEquals(new BigDecimal("700"), unpaidLot.price());
-        assertEquals(new BigDecimal("250"), unpaidLot.outstandingBalance());
+        assertEquals(240, lotWithPaymentQuestion.lotNumber());
+        assertEquals("송정숙 / Jung Sook Song", lotWithPaymentQuestion.name());
+        assertEquals(new BigDecimal("700"), lotWithPaymentQuestion.price());
+        assertEquals(new BigDecimal("450"), lotWithPaymentQuestion.totalPayments());
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
         verify(jdbcTemplate).query(sql.capture(), any(RowMapper.class));
         assertTrue(sql.getValue().contains("WHERE l.client_id IS NOT NULL"));
-        assertTrue(sql.getValue().contains("AND l.paid_in_full = FALSE"));
+        assertTrue(sql.getValue().contains("COALESCE(n.amount_paid, 0) <> l.price"));
+        assertTrue(sql.getValue().contains("MAX(transaction_date) AS transaction_date"));
+        assertTrue(sql.getValue().contains("t.transaction_date >= p.transaction_date"));
+        assertFalse(sql.getValue().contains("t.id >= p.id"));
         assertTrue(sql.getValue().contains("WHEN 'REFUND' THEN -t.amount"));
-        assertTrue(sql.getValue().contains("GREATEST(l.price - COALESCE(n.amount_paid, 0), 0)"));
+        assertFalse(sql.getValue().contains("paid_in_full"));
     }
 
     @Test
     @SuppressWarnings("unchecked")
-    void transferRemarkIncludesTransferFromNameAndDateWithoutAmount() throws Exception {
+    void transferAppearsInPaymentRecordAndRemarkWithoutAmount() throws Exception {
+        UUID clientId = UUID.randomUUID();
+        UUID transactionId = UUID.randomUUID();
         ResultSet lot = mock(ResultSet.class);
         when(lot.getInt("lot_number")).thenReturn(240);
         when(lot.getBigDecimal("price")).thenReturn(new BigDecimal("700"));
         when(lot.getBoolean("paid_in_full")).thenReturn(true);
+        when(lot.getObject("client_id", UUID.class)).thenReturn(clientId);
+        when(lot.getString("information")).thenReturn("  Family plot  ");
         when(lot.getString("korean_name")).thenReturn("송정숙");
         when(lot.getString("given_name")).thenReturn("Jung Sook");
         when(lot.getString("middle_name")).thenReturn("");
@@ -77,6 +86,7 @@ class PostgresRepositoryReportTest {
         }).when(jdbcTemplate).query(contains("FROM lots l"), any(RowMapper.class));
 
         ResultSet transfer = mock(ResultSet.class);
+        when(transfer.getObject("id", UUID.class)).thenReturn(transactionId);
         when(transfer.getInt("lot_number")).thenReturn(240);
         when(transfer.getString("transaction_type")).thenReturn("TRANSFER");
         when(transfer.getBigDecimal("amount")).thenReturn(BigDecimal.ZERO);
@@ -95,9 +105,20 @@ class PostgresRepositoryReportTest {
                 repository.getIndividualPaymentReport().getFirst();
 
         assertTrue(report.paidInFull());
-        assertEquals("Transfer from 김민수 / Minsoo Kim: " + DisplayFormats.formatDate(TRANSFER_DATE),
+        assertEquals(clientId, report.clientId());
+        assertEquals(1, report.payments().size());
+        assertEquals(transactionId, report.payments().getFirst().id());
+        assertEquals("TRANSFER", report.payments().getFirst().type());
+        assertEquals("김민수 / Minsoo Kim", report.payments().getFirst().transferFromName());
+        assertEquals("Family plot; Transfer from 김민수 / Minsoo Kim: "
+                        + DisplayFormats.formatDate(TRANSFER_DATE),
                 report.remarks());
         assertFalse(report.remarks().contains("$"));
+        ArgumentCaptor<String> transactionQuery = ArgumentCaptor.forClass(String.class);
+        verify(jdbcTemplate).query(transactionQuery.capture(), any(RowCallbackHandler.class));
+        assertTrue(transactionQuery.getValue().replaceAll("\\s+", " ")
+                .contains("CASE t.transaction_type WHEN 'PURCHASE' THEN 0 WHEN 'TRANSFER' THEN 1 "
+                        + "WHEN 'PAYMENT' THEN 2 ELSE 3 END"));
         verify(jdbcTemplate).query(contains("LEFT JOIN clients c ON c.id = l.client_id"),
                 any(RowMapper.class));
     }

@@ -20,6 +20,7 @@ import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -37,7 +38,36 @@ class PostgresRepositoryTransactionTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void allowsEditingOriginalPurchaseAmountAfterLotTransferWithoutChangingCurrentOwner() throws Exception {
+    void deletesClientTransactionUsingOnlyTheLookupPlaceholders() throws Exception {
+        ResultSet transactionRow = mock(ResultSet.class);
+        when(transactionRow.getInt("lot_number")).thenReturn(238);
+        when(transactionRow.getString("transaction_type")).thenReturn("PAYMENT");
+        when(transactionRow.getObject("client_id", UUID.class)).thenReturn(ORIGINAL_CLIENT_ID);
+        doAnswer(invocation -> {
+            RowMapper<?> mapper = invocation.getArgument(1);
+            return List.of(mapper.mapRow(transactionRow, 0));
+        }).when(jdbcTemplate).query(contains("SELECT lot_number, transaction_type, client_id"),
+                any(RowMapper.class), any(Object[].class));
+        doAnswer(invocation -> {
+            ResultSet resultSet = mock(ResultSet.class);
+            when(resultSet.next()).thenReturn(false);
+            return ((ResultSetExtractor<?>) invocation.getArgument(1)).extractData(resultSet);
+        }).when(jdbcTemplate).query(anyString(), any(ResultSetExtractor.class), any(Object[].class));
+        when(jdbcTemplate.update(anyString(), any(Object[].class))).thenReturn(1);
+
+        repository.deleteClientTransaction(ORIGINAL_CLIENT_ID, TRANSACTION_ID);
+
+        org.mockito.ArgumentCaptor<Object[]> lookupArguments =
+                org.mockito.ArgumentCaptor.forClass(Object[].class);
+        verify(jdbcTemplate).query(contains("SELECT lot_number, transaction_type, client_id"),
+                any(RowMapper.class), lookupArguments.capture());
+        assertEquals(3, lookupArguments.getValue().length);
+        verify(jdbcTemplate).update(contains("DELETE FROM transactions"), any(Object[].class));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void allowsEditingOriginalPurchaseAmountAfterLotTransferWithoutChangingLotPriceOrCurrentOwner() throws Exception {
         when(jdbcTemplate.queryForObject(contains("SELECT client_id FROM lots"), eq(UUID.class),
                 any(Object[].class))).thenReturn(CURRENT_CLIENT_ID);
         when(jdbcTemplate.update(anyString(), any(Object[].class))).thenReturn(1);
@@ -89,11 +119,7 @@ class PostgresRepositoryTransactionTest {
                 ownershipArguments.capture());
         assertEquals(CURRENT_CLIENT_ID, ownershipArguments.getValue()[0]);
         assertEquals(ORIGINAL_CLIENT_ID, ownershipArguments.getValue()[1]);
-        org.mockito.ArgumentCaptor<Object[]> purchaseArguments =
-                org.mockito.ArgumentCaptor.forClass(Object[].class);
-        verify(jdbcTemplate).update(contains("SET price = ?, paid_in_full = TRUE"),
-                purchaseArguments.capture());
-        assertEquals(new BigDecimal("900"), purchaseArguments.getValue()[0]);
-        assertEquals(260, purchaseArguments.getValue()[1]);
+        verify(jdbcTemplate, never()).update(contains("SET price = ?"), any(Object[].class));
+        verify(jdbcTemplate, never()).update(contains("paid_in_full"), any(Object[].class));
     }
 }

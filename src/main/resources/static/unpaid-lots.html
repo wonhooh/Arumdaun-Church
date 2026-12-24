@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Lots Not Paid in Full | Arumdaun Church Cemetery</title>
+    <title>Lots with Payment Questions | Arumdaun Church Cemetery</title>
     <style>
         :root { font-family: system-ui, sans-serif; color: #17202a; background: #f3f6f8; }
         body { margin: 0; }
@@ -11,8 +11,6 @@
         nav { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 24px; }
         nav a { padding: 10px 16px; border-radius: 6px; background: #176b45; color: white; text-decoration: none; }
         .muted { color: #52616b; }
-        label { display: grid; gap: 6px; max-width: 320px; margin: 20px 0; font-weight: 700; }
-        input { box-sizing: border-box; padding: 10px; border: 1px solid #b9c5cc; border-radius: 4px; font: inherit; }
         #status { min-height: 1.5em; padding: 12px; border-left: 4px solid #176b45; background: white; }
         #status.error { border-color: #a32323; }
         .table-scroll { overflow: auto; max-height: 70vh; background: white; }
@@ -26,20 +24,16 @@
 <body>
 <main>
     <nav aria-label="Report navigation">
+        <a href="/">Home</a>
         <a href="/admin.html">Database tables</a>
         <a href="/individual-payment-report.html">Individual payment report</a>
-        <a href="/">Home</a>
     </nav>
-    <h1>Lots not paid in full</h1>
+    <h1>Lots with Payment Questions</h1>
     <p class="muted">
-        This report lists assigned lots whose saved paid-in-full status is false. Outstanding balance
-        is the lot price minus purchase and payment amounts, plus refunds, since the latest purchase,
-        with a minimum balance of $0.
+        This report lists assigned lots whose total purchases and payments, less refunds, since the
+        latest purchase differs from the lot price.
     </p>
     <p id="status" role="status" aria-live="polite">Loading report...</p>
-    <label for="lot-filter">Filter by lot number or client
-        <input id="lot-filter" type="search" placeholder="Enter a lot number or client name">
-    </label>
     <p id="summary" class="muted" aria-live="polite"></p>
     <div class="table-scroll">
         <table>
@@ -48,27 +42,23 @@
                     <th scope="col">Lot</th>
                     <th scope="col">Client</th>
                     <th scope="col">Lot price</th>
-                    <th scope="col">Outstanding balance</th>
+                    <th scope="col">Total payments</th>
                 </tr>
             </thead>
-            <tbody id="unpaid-lot-rows"></tbody>
+            <tbody id="payment-question-lot-rows"></tbody>
         </table>
     </div>
 </main>
 <script src="/display-format.js"></script>
 <script>
     const statusMessage = document.querySelector('#status');
-    const filterInput = document.querySelector('#lot-filter');
     const summary = document.querySelector('#summary');
-    const tableBody = document.querySelector('#unpaid-lot-rows');
-    let unpaidLots = [];
+    const tableBody = document.querySelector('#payment-question-lot-rows');
+    let paymentQuestionLots = [];
 
     const renderRows = () => {
-        const filter = filterInput.value.trim().toLocaleLowerCase();
-        const visibleLots = unpaidLots.filter(lot =>
-            String(lot.lotNumber).includes(filter) || (lot.name || '').toLocaleLowerCase().includes(filter));
         tableBody.replaceChildren();
-        for (const lot of visibleLots) {
+        for (const lot of paymentQuestionLots) {
             const row = document.createElement('tr');
             const lotNumber = document.createElement('td');
             const lotLink = document.createElement('a');
@@ -86,42 +76,39 @@
             price.textContent = window.DisplayFormats.formatMoney(lot.price);
             row.append(price);
 
-            const balance = document.createElement('td');
-            balance.textContent = window.DisplayFormats.formatMoney(lot.outstandingBalance);
-            row.append(balance);
+            const totalPayments = document.createElement('td');
+            totalPayments.textContent = window.DisplayFormats.formatMoney(lot.totalPayments);
+            row.append(totalPayments);
             tableBody.append(row);
         }
-        if (!visibleLots.length) {
+        if (!paymentQuestionLots.length) {
             const row = document.createElement('tr');
             const message = document.createElement('td');
             message.colSpan = 4;
-            message.textContent = unpaidLots.length
-                ? 'No lots match the filter.'
-                : 'No assigned lots not paid in full were found.';
+            message.textContent = 'No assigned lots with payment questions were found.';
             row.append(message);
             tableBody.append(row);
         }
-        summary.textContent = `Showing ${visibleLots.length} of ${unpaidLots.length} lots not paid in full.`;
+        summary.textContent = `${paymentQuestionLots.length} lot${paymentQuestionLots.length === 1 ? '' : 's'} with payment questions.`;
     };
 
-    const loadUnpaidLots = async () => {
+    const loadPaymentQuestionLots = async () => {
         try {
             const response = await fetch('/api/admin/reports/unpaid-lots', { cache: 'no-store' });
             const body = await response.json().catch(() => ({}));
             if (!response.ok) {
                 throw new Error(body.detail || `Request failed (${response.status}).`);
             }
-            unpaidLots = body;
+            paymentQuestionLots = body;
             renderRows();
             statusMessage.textContent = 'Report loaded.';
         } catch (error) {
             statusMessage.className = 'error';
-            statusMessage.textContent = error.message || 'Unable to load unpaid lots.';
+            statusMessage.textContent = error.message || 'Unable to load lots with payment questions.';
         }
     };
 
-    filterInput.addEventListener('input', renderRows);
-    loadUnpaidLots();
+    loadPaymentQuestionLots();
 </script>
 </body>
 </html>

@@ -69,10 +69,10 @@ class CemeterySystemTest {
         assertThrows(IllegalArgumentException.class,
                 () -> system.recordPayment(UNKNOWN_CLIENT_ID, 10, "Cash", "", PURCHASE_DATE));
         assertThrows(IllegalArgumentException.class,
-                () -> system.recordPayment(CLIENT_ID, 0, "Cash", "", PURCHASE_DATE));
-        assertThrows(IllegalArgumentException.class,
                 () -> system.recordPayment(CLIENT_ID, 10, "Check", " ", PURCHASE_DATE));
 
+        Payment zeroPayment = system.recordPayment(CLIENT_ID, 0, "Cash", "", PURCHASE_DATE);
+        assertEquals(0, zeroPayment.getAmount());
         Payment payment = system.recordPayment(CLIENT_ID, 500, "Check", "1001", PURCHASE_DATE);
 
         assertEquals(500, purchase.getAmountPaid());

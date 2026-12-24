@@ -25,6 +25,7 @@
         .table-toolbar { justify-content: space-between; }
         .table-toolbar > div { display: flex; flex-wrap: wrap; gap: 12px; }
         .table-toolbar h3 { margin: 0; }
+        .table-id-link { padding: 0; background: transparent; color: #176b45; text-decoration: underline; }
         .table-scroll.full-table {
             display: block;
             width: 100%;
@@ -80,9 +81,20 @@
             background: #687780;
         }
         .lot-editor { margin: 12px 0 24px; padding: 20px; background: white; }
-        .lot-editor form { max-width: 640px; margin-top: 16px; }
-        .lot-editor-details { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin: 8px 0; }
+        .lot-editor form { max-width: 640px; margin-top: 0; }
+        .lot-editor-heading-row {
+            display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px;
+        }
+        .lot-editor-heading-row h3 { margin: 0; }
+        .lot-editor-details {
+            display: flex; flex-wrap: wrap; justify-content: flex-start;
+            gap: 8px 32px; margin: 0 0 16px; padding-left: 24px;
+        }
         .lot-editor-details p { margin: 0; overflow-wrap: anywhere; }
+        #lot-editor-message { margin: 0 0 16px; }
+        #lot-editor-message:empty { display: none; }
+        .lot-navigation-container { margin: 12px 0; }
+        .lot-navigation-container[hidden] { display: none; }
         .lot-navigation { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 0 0 8px; }
         .lot-navigation button { white-space: nowrap; }
         .lot-navigation button:disabled { cursor: not-allowed; opacity: .55; }
@@ -142,7 +154,7 @@
     <p><a href="/">Home</a></p>
     <section aria-labelledby="table-data-heading">
         <h2 id="table-data-heading">Database tables</h2>
-        <p>Select a table to view all its records, download a CSV, or upload a CSV to insert or update records. Click a lot column heading to sort; repeated clicks reverse the order. Upserts use client ID, lot number, or transaction ID as the matching key.</p>
+        <p>Select Clients, Lots, or Transactions to view its records. Use Download CSV or Upload CSV to export records or insert and update them; uploads match by client ID, lot number, or transaction ID, respectively. Click a sortable column heading to sort; click it again to reverse the order.</p>
         <div class="table-actions" aria-label="Choose a database table">
             <button type="button" data-table="clients" aria-pressed="false">Clients</button>
             <button type="button" data-table="lots" aria-pressed="false">Lots</button>
@@ -169,8 +181,7 @@
                 <tbody id="admin-table-body"></tbody>
             </table>
         </div>
-        <section id="lot-editor" class="lot-editor" aria-labelledby="lot-editor-heading" hidden>
-            <h3 id="lot-editor-heading">View / Edit lot</h3>
+        <div id="lot-navigation-container" class="lot-navigation-container" hidden>
             <div class="lot-navigation" aria-label="Navigate lots">
                 <button id="previous-lot" type="button">Previous lot</button>
                 <button id="next-lot" type="button">Next lot</button>
@@ -180,12 +191,16 @@
                 <button id="jump-to-lot" type="button">Go</button>
             </div>
             <p id="lot-navigation-message" class="lot-navigation-message" role="status" aria-live="polite"></p>
+        </div>
+        <section id="lot-editor" class="lot-editor" aria-labelledby="lot-editor-heading" hidden>
+            <div class="lot-editor-heading-row">
+                <h3 id="lot-editor-heading">View / Edit Lot</h3>
+            </div>
             <div class="lot-editor-details">
-                <p><strong>Lot number:</strong> <span id="lot-editor-number"></span></p>
-                <p><strong>Client ID:</strong> <span id="lot-editor-client"></span></p>
+                <p><strong>Client Name:</strong> <span id="lot-editor-client-name"></span></p>
+                <p><strong>Id:</strong> <span id="lot-editor-client-id"></span></p>
             </div>
             <p id="lot-editor-message" role="status" aria-live="polite"></p>
-            <p><a id="verify-lot-reference" href="/lot-reference.html">Compare this lot with the PDF reference</a></p>
             <form id="lot-editor-form">
                 <div class="price-and-paid wide">
                     <label>Price <input name="price" type="number" min="0" step="0.01" required></label>
@@ -198,6 +213,7 @@
                 <div class="wide actions">
                     <button type="submit">Save lot</button>
                     <button id="cancel-lot-edit" type="button">Close</button>
+                    <a id="verify-lot-reference" href="/lot-reference.html">Compare this lot with the PDF reference</a>
                 </div>
             </form>
             <section id="lot-transactions" class="lot-transactions" aria-labelledby="lot-transactions-heading" hidden>
@@ -269,6 +285,7 @@
     const horizontalScrollControl = document.querySelector('#horizontal-scroll-control');
     const horizontalScroll = document.querySelector('#table-horizontal-scroll');
     const lotEditor = document.querySelector('#lot-editor');
+    const lotNavigationContainer = document.querySelector('#lot-navigation-container');
     const lotEditorForm = document.querySelector('#lot-editor-form');
     const lotTransactionsPanel = document.querySelector('#lot-transactions');
     const lotTransactionsRows = document.querySelector('#lot-transactions-rows');
@@ -280,9 +297,11 @@
     let adminClients = null;
     let lotSort = { column: 'lot_number', direction: 1 };
     let transactionSort = { column: 'lot_number', direction: 1 };
+    let clientSort = { column: 'korean_name', direction: 1 };
     const sortableTransactionColumns = new Set([
         'lot_number', 'transaction_date', 'transaction_type', 'amount', 'method'
     ]);
+    const sortableClientColumns = new Set(['korean_name', 'surname', 'given_name']);
     const escapeHtml = value => String(value ?? '').replace(/[&<>'\"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '\"': '&quot;' }[character]));
     const moneyColumns = new Set(['price', 'total_price', 'amount_paid', 'amount', 'refund_amount']);
     const dateColumns = new Set(['date', 'transaction_date', 'cancellation_date', 'deleted_date']);
@@ -320,10 +339,30 @@
         if (typeof left === 'boolean' && typeof right === 'boolean') return Number(left) - Number(right);
         return String(left).localeCompare(String(right), undefined, { numeric: true, sensitivity: 'base' });
     };
+    const columnsForDisplay = table => {
+        if (table.name === 'transactions') {
+            return ['id', ...table.columns.filter(column => column !== 'id')];
+        }
+        if (table.name === 'lots') {
+            const trailingColumns = new Set(['transferred_from', 'transfer_date']);
+            return [
+                ...table.columns.filter(column => !trailingColumns.has(column)),
+                ...table.columns.filter(column => trailingColumns.has(column))
+            ];
+        }
+        if (table.name === 'clients' && table.columns.includes('member_id')) {
+            const columns = table.columns.filter(column => column !== 'member_id');
+            const phoneIndex = columns.indexOf('phone1');
+            columns.splice(phoneIndex < 0 ? columns.length : phoneIndex, 0, 'member_id');
+            return columns;
+        }
+        return table.columns;
+    };
     const renderLotRows = () => {
         if (!selectedTable || selectedTable.name !== 'lots') return;
         const sortColumnIndex = selectedTable.columns.indexOf(lotSort.column);
         const lotNumberIndex = selectedTable.columns.indexOf('lot_number');
+        const displayColumns = columnsForDisplay(selectedTable);
         const sortedRows = selectedTable.rows
             .map((row, originalIndex) => ({ row, originalIndex }))
             .sort((left, right) => {
@@ -339,13 +378,19 @@
             });
         tableBody.innerHTML = sortedRows.length
             ? sortedRows.map(({ row }) => {
-                const cells = row.map((value, index) =>
-                    `<td>${escapeHtml(formatTableValue(value, selectedTable.columns[index]))}</td>`
-                ).join('');
-                const lotNumber = row[lotNumberIndex];
-                return `<tr><td><button type="button" data-edit-lot="${escapeHtml(lotNumber)}">View / Edit</button></td>${cells}</tr>`;
+                const cells = displayColumns.map(column => {
+                    const value = row[selectedTable.columns.indexOf(column)];
+                    const cellValue = escapeHtml(formatTableValue(value, column));
+                    if (column === 'lot_number') {
+                        const lotNumber = String(value ?? '');
+                        const href = `/admin.html?lotNumber=${encodeURIComponent(lotNumber)}`;
+                        return `<td><a class="table-id-link" href="${escapeHtml(href)}" data-edit-lot="${escapeHtml(lotNumber)}">${cellValue}</a></td>`;
+                    }
+                    return `<td>${cellValue}</td>`;
+                }).join('');
+                return `<tr>${cells}</tr>`;
             }).join('')
-            : `<tr><td colspan="${selectedTable.columns.length + 1}">No records found.</td></tr>`;
+            : `<tr><td colspan="${selectedTable.columns.length}">No records found.</td></tr>`;
         tableHead.querySelectorAll('[data-lot-sort-header]').forEach(header => {
             const isSorted = header.dataset.lotSortHeader === lotSort.column;
             header.setAttribute('aria-sort', isSorted
@@ -377,20 +422,67 @@
                 }
                 return left.originalIndex - right.originalIndex;
             });
-        const idColumnIndex = selectedTable.columns.indexOf('id');
+        const displayColumns = columnsForDisplay(selectedTable);
         tableBody.innerHTML = sortedRows.length
             ? sortedRows.map(({ row }) => {
-                const cells = row.map((value, index) =>
-                    `<td>${escapeHtml(formatTableValue(value, selectedTable.columns[index]))}</td>`
-                ).join('');
-                const transactionId = row[idColumnIndex];
-                return `<tr><td><button type="button" data-edit-admin-transaction="${escapeHtml(transactionId)}">View / Edit</button></td>${cells}</tr>`;
+                const cells = displayColumns.map(column => {
+                    const value = row[selectedTable.columns.indexOf(column)];
+                    const cellValue = escapeHtml(formatTableValue(value, column));
+                    if (column === 'id') {
+                        const transactionId = String(value ?? '');
+                        return `<td><a class="table-id-link" href="#admin-transaction-editor" data-edit-admin-transaction="${escapeHtml(transactionId)}">${cellValue}</a></td>`;
+                    }
+                    return `<td>${cellValue}</td>`;
+                }).join('');
+                return `<tr>${cells}</tr>`;
             }).join('')
-            : `<tr><td colspan="${selectedTable.columns.length + 1}">No records found.</td></tr>`;
+            : `<tr><td colspan="${displayColumns.length}">No records found.</td></tr>`;
         tableHead.querySelectorAll('[data-sort-transaction-header]').forEach(header => {
             const isSorted = header.dataset.sortTransactionHeader === transactionSort.column;
             header.setAttribute('aria-sort', isSorted
                 ? transactionSort.direction === 1 ? 'ascending' : 'descending'
+                : 'none');
+        });
+    };
+    const renderClientRows = () => {
+        if (!selectedTable || selectedTable.name !== 'clients') return;
+        const sortColumnIndex = selectedTable.columns.indexOf(clientSort.column);
+        const sortedRows = selectedTable.rows
+            .map((row, originalIndex) => ({ row, originalIndex }))
+            .sort((left, right) => {
+                const leftValue = left.row[sortColumnIndex];
+                const rightValue = right.row[sortColumnIndex];
+                const leftMissing = leftValue === null || leftValue === undefined;
+                const rightMissing = rightValue === null || rightValue === undefined;
+                if (leftMissing !== rightMissing) return leftMissing ? 1 : -1;
+                const comparison = String(leftValue ?? '').localeCompare(
+                    String(rightValue ?? ''),
+                    clientSort.column === 'korean_name' ? 'ko' : undefined,
+                    { numeric: true, sensitivity: 'base' }
+                );
+                return comparison
+                    ? comparison * clientSort.direction
+                    : left.originalIndex - right.originalIndex;
+            });
+        const displayColumns = columnsForDisplay(selectedTable);
+        tableBody.innerHTML = sortedRows.length
+            ? sortedRows.map(({ row }) => {
+                const cells = displayColumns.map(column => {
+                    const value = row[selectedTable.columns.indexOf(column)];
+                    const cellValue = escapeHtml(formatTableValue(value, column));
+                    if (column === 'id') {
+                        const clientId = encodeURIComponent(String(value ?? ''));
+                        return `<td><a class="table-id-link" href="/clients-admin.html?clientId=${clientId}">${cellValue}</a></td>`;
+                    }
+                    return `<td>${cellValue}</td>`;
+                }).join('');
+                return `<tr>${cells}</tr>`;
+            }).join('')
+            : `<tr><td colspan="${displayColumns.length}">No records found.</td></tr>`;
+        tableHead.querySelectorAll('[data-sort-client-header]').forEach(header => {
+            const isSorted = header.dataset.sortClientHeader === clientSort.column;
+            header.setAttribute('aria-sort', isSorted
+                ? clientSort.direction === 1 ? 'ascending' : 'descending'
                 : 'none');
         });
     };
@@ -449,58 +541,60 @@
             if (!response.ok) throw new Error(`Unable to load ${tableName}.`);
             const data = await response.json();
             selectedTable = data;
-            const hasClientActions = data.name === 'clients';
             const hasLotActions = data.name === 'lots';
-            const hasTransactionActions = data.name === 'transactions';
-            const hasRowActions = hasClientActions || hasLotActions || hasTransactionActions;
+            const isClientTable = data.name === 'clients';
+            const isTransactionTable = data.name === 'transactions';
+            const displayColumns = columnsForDisplay(data);
             openLotReference.hidden = !hasLotActions;
             openLotReference.href = '/lot-reference.html';
             tableContainer.classList.toggle('lots-table', hasLotActions);
             lotEditor.hidden = true;
+            lotNavigationContainer.hidden = true;
             lotTransactionsPanel.hidden = true;
             adminTransactionEditor.hidden = true;
             document.querySelector('#selected-table-title').textContent =
                 `${data.name.charAt(0).toUpperCase()}${data.name.slice(1)}`;
             tableHead.innerHTML =
-                `<tr>${hasRowActions ? '<th scope="col">Actions</th>' : ''}${data.columns.map(column =>
+                `<tr>${displayColumns.map(column =>
                     data.name === 'lots'
                         ? `<th scope="col" data-lot-sort-header="${escapeHtml(column)}" aria-sort="none">
                             <button class="sortable-header" type="button"
                                     data-sort-lot-column="${escapeHtml(column)}">${escapeHtml(column)}</button>
                            </th>`
-                        : hasTransactionActions && sortableTransactionColumns.has(column)
+                        : isTransactionTable && sortableTransactionColumns.has(column)
                             ? `<th scope="col" data-sort-transaction-header="${escapeHtml(column)}" aria-sort="none">
                                 <button class="sortable-header" type="button"
                                         data-sort-transaction-column="${escapeHtml(column)}">${escapeHtml(column)}</button>
+                               </th>`
+                        : isClientTable && sortableClientColumns.has(column)
+                            ? `<th scope="col" data-sort-client-header="${escapeHtml(column)}" aria-sort="none">
+                                <button class="sortable-header" type="button"
+                                        data-sort-client-column="${escapeHtml(column)}">${escapeHtml(column)}</button>
                                </th>`
                         : `<th scope="col">${escapeHtml(column === 'transaction_to' ? 'transfer_to' : column)}</th>`
                 ).join('')}</tr>`;
             if (hasLotActions) {
                 lotSort = { column: 'lot_number', direction: 1 };
                 renderLotRows();
-            } else if (hasTransactionActions) {
+            } else if (isTransactionTable) {
                 renderTransactionRows();
+            } else if (isClientTable) {
+                clientSort = { column: 'korean_name', direction: 1 };
+                renderClientRows();
             } else {
                 tableBody.innerHTML = data.rows.length
                     ? data.rows.map(row => {
                         const cells = row.map((value, index) =>
                             `<td>${escapeHtml(formatTableValue(value, data.columns[index]))}</td>`
                         ).join('');
-                        const rowId = row[data.columns.indexOf('id')];
-                        let actions = '';
-                        if (hasClientActions) {
-                            actions = `<a href="/clients-admin.html?clientId=${encodeURIComponent(rowId)}">View / Edit</a>`;
-                        } else if (hasTransactionActions) {
-                            actions = `<button type="button" data-edit-admin-transaction="${escapeHtml(rowId)}">View / Edit</button>`;
-                        }
-                        return `<tr>${hasRowActions ? `<td>${actions}</td>` : ''}${cells}</tr>`;
+                        return `<tr>${cells}</tr>`;
                     }).join('')
-                    : `<tr><td colspan="${data.columns.length + (hasRowActions ? 1 : 0)}">No records found.</td></tr>`;
+                    : `<tr><td colspan="${data.columns.length}">No records found.</td></tr>`;
             }
             tableContainer.hidden = false;
             const table = tableContainer.querySelector('table');
             table.style.minWidth =
-                `${Math.max((data.columns.length + (hasRowActions ? 1 : 0)) * 150, tableContainer.clientWidth)}px`;
+                `${Math.max(data.columns.length * 150, tableContainer.clientWidth)}px`;
             tableContainer.scrollLeft = 0;
             tableToolbar.hidden = false;
             downloadTableButton.disabled = false;
@@ -515,6 +609,7 @@
             horizontalScrollControl.hidden = true;
             tableContainer.classList.remove('lots-table');
             lotEditor.hidden = true;
+            lotNavigationContainer.hidden = true;
             tableButtons.forEach(item => item.setAttribute('aria-pressed', 'false'));
             document.querySelector('#selected-table-title').textContent = '';
             tableMessage.textContent = error.message || `Unable to load ${tableName}.`;
@@ -522,6 +617,16 @@
     };
     tableButtons.forEach(button => button.addEventListener('click', () => showTable(button)));
     tableHead.addEventListener('click', event => {
+        const clientSortButton = event.target.closest('[data-sort-client-column]');
+        if (clientSortButton && selectedTable?.name === 'clients') {
+            const column = clientSortButton.dataset.sortClientColumn;
+            clientSort = {
+                column,
+                direction: clientSort.column === column ? clientSort.direction * -1 : 1
+            };
+            renderClientRows();
+            return;
+        }
         const transactionSortButton = event.target.closest('[data-sort-transaction-column]');
         if (transactionSortButton && selectedTable?.name === 'transactions') {
             const column = transactionSortButton.dataset.sortTransactionColumn;
@@ -544,13 +649,15 @@
     tableContainer.addEventListener('click', async event => {
         const editLotButton = event.target.closest('[data-edit-lot]');
         if (editLotButton && selectedTable?.name === 'lots') {
-            showLotEditor(editLotButton.dataset.editLot);
+            event.preventDefault();
+            await showLotEditor(editLotButton.dataset.editLot);
             await showLotTransactions(editLotButton.dataset.editLot);
             return;
         }
-        const button = event.target.closest('[data-edit-admin-transaction]');
-        if (!button || !selectedTable || selectedTable.name !== 'transactions') return;
-        const transactionId = button.dataset.editAdminTransaction;
+        const transactionLink = event.target.closest('[data-edit-admin-transaction]');
+        if (!transactionLink || !selectedTable || selectedTable.name !== 'transactions') return;
+        event.preventDefault();
+        const transactionId = transactionLink.dataset.editAdminTransaction;
         const row = selectedTable.rows.find(item =>
             String(item[selectedTable.columns.indexOf('id')]) === transactionId);
         if (!row) return;
@@ -655,7 +762,7 @@
             saveButton.disabled = false;
         }
     });
-    const showLotEditor = lotNumber => {
+    const showLotEditor = async lotNumber => {
         if (!selectedTable || selectedTable.name !== 'lots') return;
         const row = selectedTable.rows.find(item =>
             String(item[selectedTable.columns.indexOf('lot_number')]) === String(lotNumber));
@@ -664,18 +771,47 @@
         editingLotNumber = String(value('lot_number'));
         document.querySelector('#verify-lot-reference').href =
             `/lot-reference.html?lotNumber=${encodeURIComponent(editingLotNumber)}`;
-        document.querySelector('#lot-editor-number').textContent = editingLotNumber;
-        document.querySelector('#lot-editor-client').textContent = value('client_id') || 'Unassigned';
+        document.querySelector('#lot-editor-heading').textContent = `View / Edit Lot ${editingLotNumber}`;
+        const clientId = value('client_id');
+        document.querySelector('#lot-editor-client-id').textContent = clientId || '—';
+        document.querySelector('#lot-editor-client-name').textContent =
+            clientId ? 'Loading client...' : 'Unassigned';
         lotEditorForm.elements.price.value = value('price');
         lotEditorForm.elements.information.value = value('information') ?? '';
         lotEditorForm.elements.paidInFull.checked = value('paid_in_full') === true;
         document.querySelector('#lot-editor-message').textContent = '';
         updateLotNavigation();
+        lotNavigationContainer.hidden = false;
         lotEditor.hidden = false;
+        if (clientId) {
+            try {
+                const response = await fetch(`/api/admin/clients/${encodeURIComponent(clientId)}`, {
+                    cache: 'no-store'
+                });
+                const client = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    throw new Error(client.detail || `Unable to load client (${response.status}).`);
+                }
+                const englishName = [
+                    client.englishGivenName,
+                    client.englishMiddleName,
+                    client.englishSurname
+                ].filter(name => name && name.trim()).join(' ');
+                document.querySelector('#lot-editor-client-name').textContent =
+                    [client.koreanName, englishName]
+                        .filter(name => name && name.trim())
+                        .join(' / ') || 'Client name unavailable';
+            } catch (error) {
+                document.querySelector('#lot-editor-client-name').textContent = 'Client name unavailable';
+                document.querySelector('#lot-editor-message').textContent =
+                    error.message || 'Unable to load client name.';
+            }
+        }
         lotEditor.scrollIntoView({ behavior: 'smooth', block: 'center' });
     };
     document.querySelector('#cancel-lot-edit').addEventListener('click', () => {
         lotEditor.hidden = true;
+        lotNavigationContainer.hidden = true;
         editingLotNumber = null;
     });
     const lotNumbersInTable = () => {
@@ -703,7 +839,7 @@
                 `Lot ${lotNumber} was not found.`;
             return;
         }
-        showLotEditor(String(lotNumber));
+        await showLotEditor(String(lotNumber));
         await showLotTransactions(String(lotNumber));
     };
     document.querySelector('#previous-lot').addEventListener('click', () => {
@@ -772,7 +908,7 @@
             const updatedLotButton = [...tableContainer.querySelectorAll('[data-edit-lot]')]
                 .find(item => item.dataset.editLot === editingLotNumber);
             if (updatedLotButton) {
-                showLotEditor(updatedLotButton.dataset.editLot);
+                await showLotEditor(updatedLotButton.dataset.editLot);
                 await showLotTransactions(updatedLotButton.dataset.editLot);
                 document.querySelector('#lot-editor-message').textContent = 'Lot saved.';
             }
@@ -872,8 +1008,28 @@
             tableMessage.textContent = `Lot ${lotNumber} was not found.`;
             return;
         }
-        showLotEditor(String(lotNumber));
+        await showLotEditor(String(lotNumber));
         await showLotTransactions(String(lotNumber));
     };
-    openRequestedLot();
+    const openRequestedTransaction = async () => {
+        const requestedTransactionId = new URLSearchParams(window.location.search).get('transactionId');
+        if (requestedTransactionId === null) return;
+        const transactionsButton = [...tableButtons]
+            .find(button => button.dataset.table === 'transactions');
+        if (!transactionsButton) return;
+        await showTable(transactionsButton);
+        if (selectedTable?.name !== 'transactions') return;
+        const transactionLink = [...tableContainer.querySelectorAll('[data-edit-admin-transaction]')]
+            .find(link => link.dataset.editAdminTransaction === requestedTransactionId);
+        if (!transactionLink) {
+            tableMessage.textContent = 'The requested transaction was not found.';
+            return;
+        }
+        transactionLink.click();
+    };
+    if (new URLSearchParams(window.location.search).has('transactionId')) {
+        openRequestedTransaction();
+    } else {
+        openRequestedLot();
+    }
 </script></body></html>

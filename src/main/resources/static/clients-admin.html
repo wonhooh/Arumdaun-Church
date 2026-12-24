@@ -28,8 +28,8 @@
         th[aria-sort="ascending"] .sort-control::after { content: '↑'; color: #176b45; }
         th[aria-sort="descending"] .sort-control::after { content: '↓'; color: #176b45; }
         th .sort-control:focus-visible { outline: 2px solid #176b45; outline-offset: 3px; }
-        td.actions-cell { display: flex; gap: 8px; white-space: nowrap; }
-        td.actions-cell button { padding: 7px 10px; }
+        .client-name-link { color: #176b45; text-decoration: underline; }
+        .phone-column { min-width: 150px; white-space: nowrap; }
         form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding: 24px; background: white; }
         label { display: grid; min-width: 0; gap: 6px; font-weight: 700; }
         input, select { box-sizing: border-box; width: 100%; min-width: 0; padding: 9px; border: 1px solid #b9c5cc; border-radius: 4px; font: inherit; }
@@ -62,6 +62,7 @@
     <nav aria-label="Administration navigation">
         <a class="button" href="/">Home</a>
         <a class="button" href="/admin.html">Database tables</a>
+        <button id="add-client" type="button">Add new client</button>
     </nav>
     <section id="client-editor" hidden aria-labelledby="client-editor-heading">
         <h2 id="client-editor-heading">Add client</h2>
@@ -106,21 +107,19 @@
     <section aria-labelledby="clients-heading">
         <div class="toolbar">
             <h1 id="clients-heading">Clients</h1>
-            <button id="add-client" type="button">Add new client</button>
         </div>
         <p id="list-message" role="status" aria-live="polite"></p>
         <div class="table-scroll">
             <table>
                 <thead>
                     <tr id="client-sort-headers">
-                        <th scope="col">Actions</th>
                         <th scope="col" data-sort-header="name" aria-sort="ascending">
                             <button class="sort-control" type="button" data-sort-column="name">Name</button>
                         </th>
                         <th scope="col" data-sort-header="address">
                             <button class="sort-control" type="button" data-sort-column="address">Address</button>
                         </th>
-                        <th scope="col" data-sort-header="phone1">
+                        <th scope="col" class="phone-column" data-sort-header="phone1">
                             <button class="sort-control" type="button" data-sort-column="phone1">Phone 1</button>
                         </th>
                         <th scope="col" data-sort-header="purchasedLotIds">
@@ -216,15 +215,12 @@
             })
             .map(({ client }) => client);
         clientRows.innerHTML = sortedClients.length ? sortedClients.map(client => `<tr>
-            <td class="actions-cell">
-                <button type="button" data-edit-client="${escapeHtml(client.id)}">View / Edit</button>
-            </td>
-            <td>${escapeHtml(clientName(client))}</td>
+            <td><a class="client-name-link" href="#client-editor" data-edit-client="${escapeHtml(client.id)}">${escapeHtml(clientName(client))}</a></td>
             <td>${escapeHtml(clientAddress(client))}</td>
-            <td>${escapeHtml(DisplayFormats.formatPhone(client.phone1))}</td>
+            <td class="phone-column">${escapeHtml(DisplayFormats.formatPhone(client.phone1))}</td>
             <td>${escapeHtml(client.purchasedLotIds)}</td>
             <td>${escapeHtml(client.id)}</td>
-        </tr>`).join('') : '<tr><td colspan="6">No active clients found.</td></tr>';
+        </tr>`).join('') : '<tr><td colspan="5">No active clients found.</td></tr>';
     };
 
     const readResponse = async (response, fallback) => {
@@ -362,7 +358,7 @@
                 ? 'Initial paid ' : ['CANCEL', 'TRANSFER'].includes(type) ? 'No amount '
                     : `${type === 'REFUND' ? 'Refund' : 'Payment'} amount `;
             amount.step = type === 'PURCHASE' ? '1' : '0.01';
-            amount.min = ['CANCEL', 'TRANSFER', 'PURCHASE'].includes(type) ? '0' : '0.01';
+            amount.min = '0';
             amount.disabled = ['CANCEL', 'TRANSFER'].includes(type);
             amount.required = !['CANCEL', 'TRANSFER'].includes(type);
             if (amount.disabled) amount.value = '0';
@@ -421,9 +417,10 @@
     };
 
     clientRows.addEventListener('click', async event => {
-        const editButton = event.target.closest('[data-edit-client]');
-        if (editButton) {
-            await openEditor(editButton.dataset.editClient);
+        const editLink = event.target.closest('[data-edit-client]');
+        if (editLink) {
+            event.preventDefault();
+            await openEditor(editLink.dataset.editClient);
             return;
         }
     });

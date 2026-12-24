@@ -75,8 +75,8 @@ public class CemeteryController {
     }
 
     @GetMapping("/api/admin/reports/unpaid-lots")
-    public List<PostgresRepository.UnpaidLot> unpaidLots() {
-        return repository.getUnpaidLots();
+    public List<PostgresRepository.PaymentQuestionLot> lotsWithPaymentQuestions() {
+        return repository.getLotsWithPaymentQuestions();
     }
 
     @GetMapping(path = "/api/admin/reports/individual-payment-record.pdf", produces = MediaType.APPLICATION_PDF_VALUE)
@@ -349,13 +349,10 @@ public class CemeteryController {
             if (amount.signum() < 0) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, prefix + "amount cannot be negative");
             }
-            if (Set.of("PAYMENT", "REFUND").contains(transaction.transactionType()) && amount.signum() == 0) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, prefix + "amount must be greater than zero");
-            }
-                if (transaction.lotNumber() != null
+            if (transaction.lotNumber() != null
                     && (transaction.lotNumber() < 1 || transaction.lotNumber() > 500)) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    prefix + "lot number must be between 1 and 500");
+                        prefix + "lot number must be between 1 and 500");
             }
             if (transaction.lotNumber() == null) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, prefix + "enter one lot number");

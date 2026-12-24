@@ -259,8 +259,8 @@ public class CemeterySystem implements Serializable {
         if (!clients.containsKey(clientId)) {
             throw new IllegalArgumentException("Client not found: " + clientId);
         }
-        if (amount <= 0) {
-            throw new IllegalArgumentException("Payment amount must be greater than zero.");
+        if (amount < 0) {
+            throw new IllegalArgumentException("Payment amount cannot be negative.");
         }
         if ("Check".equalsIgnoreCase(method) && (checkNumber == null || checkNumber.trim().isEmpty())) {
             throw new IllegalArgumentException("Check number is required for check payments.");

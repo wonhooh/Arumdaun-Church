@@ -12,6 +12,7 @@ import com.lowagie.text.pdf.parser.PdfTextExtractor;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class IndividualPaymentReportPdfServiceTest {
@@ -65,6 +66,37 @@ class IndividualPaymentReportPdfServiceTest {
             String normalizedText = pageText.replaceAll("\\s+", " ");
             assertTrue(normalizedText.contains("PAID IN FULL"), pageText);
             assertTrue(normalizedText.contains("Jung Sook Song"), pageText);
+        } finally {
+            reader.close();
+        }
+    }
+
+    @Test
+    void includesTransferInPaymentRecordWithoutZeroDollarAmount() throws IOException, DocumentException {
+        List<PostgresRepository.IndividualPaymentReportLot> lots = List.of(
+                new PostgresRepository.IndividualPaymentReportLot(
+                        500,
+                        "박혜경 / Holly Hae K Park",
+                        new BigDecimal("900"),
+                        List.of(new PostgresRepository.ReportTransaction(
+                                "TRANSFER",
+                                BigDecimal.ZERO,
+                                "",
+                                LocalDate.of(2026, 11, 8),
+                                "",
+                                "김민수 / Minsoo Kim")),
+                        true,
+                        "Family plot; Transfer from 김민수 / Minsoo Kim"));
+
+        PdfReader reader = new PdfReader(service.generate(lots));
+        try {
+            String pageText = new PdfTextExtractor(reader).getTextFromPage(1);
+            String normalizedText = pageText.replaceAll("\\s+", " ");
+            assertTrue(normalizedText.contains("TRANSFER"), pageText);
+            assertTrue(normalizedText.contains("Family plot"), pageText);
+            assertTrue(normalizedText.contains("Transfer from"), pageText);
+            assertTrue(normalizedText.contains("Minsoo Kim"), pageText);
+            assertFalse(normalizedText.contains("$0.00"), pageText);
         } finally {
             reader.close();
         }

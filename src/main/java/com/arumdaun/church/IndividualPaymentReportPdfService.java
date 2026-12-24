@@ -153,6 +153,9 @@ public class IndividualPaymentReportPdfService {
         if (payment.date() != null) {
             text.append('\n').append(DisplayFormats.formatDate(payment.date()));
         }
+        if ("TRANSFER".equals(payment.type())) {
+            return text.toString();
+        }
         if (payment.amount() != null) {
             text.append('\n').append(DisplayFormats.formatMoney(payment.amount()));
         }

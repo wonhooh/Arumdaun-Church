@@ -71,10 +71,10 @@ class AdminTableAccessTest {
     }
 
     @Test
-    void unpaidLotsReportRequiresAdminAndReturnsAssignedUnpaidLots() throws Exception {
-        when(repository.getUnpaidLots()).thenReturn(List.of(
-                new PostgresRepository.UnpaidLot(
-                        2, "Unpaid Client", new BigDecimal("900.00"), new BigDecimal("250.00"))));
+    void paymentQuestionLotsReportRequiresAdminAndReturnsAssignedLots() throws Exception {
+        when(repository.getLotsWithPaymentQuestions()).thenReturn(List.of(
+                new PostgresRepository.PaymentQuestionLot(
+                        2, "Payment Question Client", new BigDecimal("900.00"), new BigDecimal("250.00"))));
 
         mockMvc.perform(get("/api/admin/reports/unpaid-lots"))
                 .andExpect(status().isUnauthorized());
@@ -84,15 +84,30 @@ class AdminTableAccessTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].lotNumber").value(2))
-                .andExpect(jsonPath("$[0].name").value("Unpaid Client"))
+                .andExpect(jsonPath("$[0].name").value("Payment Question Client"))
                 .andExpect(jsonPath("$[0].price").value(900.00))
-                .andExpect(jsonPath("$[0].outstandingBalance").value(250.00));
+                .andExpect(jsonPath("$[0].totalPayments").value(250.00));
     }
 
     @Test
     void clientManagementPageRequiresAdmin() throws Exception {
         mockMvc.perform(get("/clients-admin.html"))
                 .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/clients-admin.html").header("Authorization", ADMIN_AUTHORIZATION))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("<th scope=\"col\">Actions</th>"))))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "href=\"/admin.html\">Database tables</a>\n        <button id=\"add-client\"")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        ".phone-column { min-width: 150px; white-space: nowrap; }")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "<td class=\"phone-column\">${escapeHtml(DisplayFormats.formatPhone(client.phone1))}</td>")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "class=\"client-name-link\" href=\"#client-editor\" data-edit-client=\"${escapeHtml(client.id)}\"")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "amount.min = '0';")));
     }
 
     @Test
@@ -102,9 +117,11 @@ class AdminTableAccessTest {
 
         mockMvc.perform(get("/unpaid-lots.html").header("Authorization", ADMIN_AUTHORIZATION))
                 .andExpect(status().isOk())
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Lots not paid in full")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Lots with Payment Questions")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("assigned lots")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Outstanding balance")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Total payments")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("lot-filter"))))
                 .andExpect(content().string(org.hamcrest.Matchers.not(
                         org.hamcrest.Matchers.containsString("Payment status"))))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(
@@ -118,7 +135,7 @@ class AdminTableAccessTest {
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(
                         "href=\"/lot-reference.html\">PDF lot verification (Admin)")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(
-                        "href=\"/unpaid-lots.html\">Lots not paid in full (Admin)")))
+                        "href=\"/unpaid-lots.html\">Lots with Payment Questions (Admin)")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(
                         "href=\"/lot-verification-status.html\">PDF verification status (Admin)")));
     }
@@ -142,11 +159,33 @@ class AdminTableAccessTest {
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(
                         "let transactionSort = { column: 'lot_number', direction: 1 }")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "let clientSort = { column: 'korean_name', direction: 1 }")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "const sortableClientColumns = new Set(['korean_name', 'surname', 'given_name']);")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "const phoneIndex = columns.indexOf('phone1');")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "clientSort.column === 'korean_name' ? 'ko' : undefined")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
                         "class=\"wide transaction-payment-details\"")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(
                         "class=\"wide transaction-transfer-details\" hidden")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(
                         ".transaction-editor input, .transaction-editor select")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("<th scope=\"col\">Actions</th>"))))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "return ['id', ...table.columns.filter(column => column !== 'id')];")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "const trailingColumns = new Set(['transferred_from', 'transfer_date']);")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "class=\"table-id-link\" href=\"/clients-admin.html?clientId=${clientId}\"")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "const href = `/admin.html?lotNumber=${encodeURIComponent(lotNumber)}`;")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "data-edit-lot=\"${escapeHtml(lotNumber)}\"")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "href=\"#admin-transaction-editor\" data-edit-admin-transaction=\"${escapeHtml(transactionId)}\"")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(
                         "height: 42px;\n            min-height: 42px;")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(
@@ -156,7 +195,16 @@ class AdminTableAccessTest {
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(
                         "new URLSearchParams(window.location.search).get('lotNumber')")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(
-                        "id=\"lot-editor-heading\">View / Edit lot</h3>\n            <div class=\"lot-navigation\"")))
+                        "id=\"lot-navigation-container\" class=\"lot-navigation-container\" hidden")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "<h3 id=\"lot-editor-heading\">View / Edit Lot</h3>")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "<button id=\"cancel-lot-edit\" type=\"button\">Close</button>\n"
+                                + "                    <a id=\"verify-lot-reference\"")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Client Name:")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("<strong>Id:</strong>")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "`View / Edit Lot ${editingLotNumber}`")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("price-and-paid wide")))
                 .andExpect(content().string(org.hamcrest.Matchers.not(
                         org.hamcrest.Matchers.containsString("Showing lot "))));
@@ -361,6 +409,44 @@ class AdminTableAccessTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(clientId.toString()))
                 .andExpect(jsonPath("$.koreanName").value("김민수"));
+
+        verify(repository).createClientWithTransactions(any(), any());
+    }
+
+    @Test
+    void clientTransactionsAllowZeroAmountForEveryType() throws Exception {
+        UUID clientId = UUID.randomUUID();
+        Client savedClient = new Client(clientId, "김민수", "Kim", "Minsoo", "", "010-1234",
+                "", "", "", "", "");
+        when(repository.createClientWithTransactions(any(), any())).thenReturn(savedClient);
+        String request = """
+                {
+                  "client": {
+                    "koreanName": "김민수",
+                    "englishSurname": "Kim",
+                    "englishGivenName": "Minsoo",
+                    "phone1": "010-1234"
+                  },
+                  "transactions": [
+                    {"transactionType":"PURCHASE","lotNumber":1,"amount":0,"transactionDate":"2026-11-07"},
+                    {"transactionType":"PAYMENT","lotNumber":1,"amount":0,"transactionDate":"2026-11-07"},
+                    {"transactionType":"REFUND","lotNumber":1,"amount":0,"transactionDate":"2026-11-07"},
+                    {"transactionType":"CANCEL","lotNumber":1,"amount":0,"transactionDate":"2026-11-07"},
+                    {
+                      "transactionType":"TRANSFER","lotNumber":1,"amount":0,
+                      "transactionDate":"2026-11-07","transferDirection":"OUT",
+                      "otherClientId":"%s"
+                    }
+                  ]
+                }
+                """.formatted(UUID.randomUUID());
+
+        mockMvc.perform(post("/api/admin/clients/with-transactions")
+                        .header("Authorization", ADMIN_AUTHORIZATION)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(request))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(clientId.toString()));
 
         verify(repository).createClientWithTransactions(any(), any());
     }
