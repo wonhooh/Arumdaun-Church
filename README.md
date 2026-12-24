@@ -1,7 +1,7 @@
 # Arumdaun Cemetery
 
 Spring Boot web application for managing Arumdaun Church cemetery clients, lots, ownership, and transaction history.
-See [DESIGN.md](./DESIGN.md) for an overview of the application architecture and data model.
+See [DESIGN.md](docs/DESIGN.md) for an overview of the application architecture and data model.
 
 ## Features
 
@@ -48,7 +48,7 @@ export CEMETERY_ADMIN_USERNAME=admin
 export CEMETERY_ADMIN_PASSWORD=your-password
 ```
 
-The schema is defined in `src/main/resources/schema.sql`. Spring runs this script at startup. Its table and index creation is idempotent; it does not drop existing data or replace a general-purpose schema migration process. The script also reconciles current lot assignment and transfer details from ownership transactions.
+The schema is defined in `src/main/resources/schema.sql`. Spring runs this script at startup. Its table and index creation is idempotent; it does not drop existing data or replace a general-purpose schema migration process. The ownership-reconciliation query in the script is commented out and does not run at startup.
 
 Each transaction belongs to one lot and has one of these types: `PURCHASE`, `PAYMENT`, `REFUND`, `CANCEL`, or `TRANSFER`. A zero amount is allowed; negative transaction amounts are rejected. Transaction amounts do not set a lot's price or `paid_in_full` value. Both are maintained separately through lot administration or supported data imports. Purchase, cancellation, and transfer transactions do affect lot assignment.
 
@@ -75,7 +75,7 @@ PDF reference data is stored in `data/pdf-lot-reference.json` by default. Set `C
 
 Back up the database before structural changes. Update `src/main/resources/schema.sql` for new-database schema creation and keep its repeatable statements safe to run at startup. The script does not transform every older or incompatible schema; apply any required one-time conversion separately.
 
-Lot prices and paid-in-full status are not derived from transaction amounts. Purchase, cancellation, and transfer history is used to maintain lot assignment and transfer metadata.
+Lot prices and paid-in-full status are not derived from transaction amounts. The application's transaction workflows maintain lot assignment and transfer metadata. Startup does not reconcile existing lot assignments from transaction history.
 
 ## Development
 

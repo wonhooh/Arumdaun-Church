@@ -1,3 +1,0 @@
-DROP TABLE IF EXISTS transactions;
-DROP TABLE IF EXISTS lots;
-DROP TABLE IF EXISTS clients;

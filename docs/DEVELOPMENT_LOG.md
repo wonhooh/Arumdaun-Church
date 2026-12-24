@@ -14,7 +14,7 @@ Keep this file aligned with shipped behavior, and distinguish current implementa
 - HTTP Basic authentication for administration.
 - OpenAPI/Swagger documentation and HTML/PDF reporting.
 
-See [README.md](README.md) for setup and [DESIGN.md](DESIGN.md) for the architecture and data model.
+See [README.md](../README.md) for setup and [DESIGN.md](DESIGN.md) for the architecture and data model.
 
 ## Current Features
 
@@ -36,7 +36,7 @@ The public landing page (`/`) reports application health and links to the admini
 - Purchase transactions assign lots; cancellation clears the assignment; transfers change the assignment and preserve transfer details.
 - Lot price and `paid_in_full` are maintained independently of transaction amounts. Purchase amounts do not update either field.
 - Zero transaction amounts are accepted; negative amounts are rejected.
-- The startup schema script reconstructs current lot assignment and transfer metadata from qualifying ownership transactions. It does not recalculate lot prices or paid-in-full status.
+- Application transaction workflows maintain lot assignment and transfer metadata. The ownership-reconciliation query in the startup schema is commented out; startup does not reconstruct assignments from transaction history.
 - Client records are soft-deleted so historical transactions can be retained.
 
 ## Reports
@@ -66,7 +66,7 @@ The public landing page (`/`) reports application health and links to the admini
 
 ## Persistence, Startup, and Security
 
-- `src/main/resources/schema.sql` runs at application startup. Table and index creation is repeatable, but the script is not a general versioned migration system for incompatible existing schemas.
+- `src/main/resources/schema.sql` runs at application startup. Table and index creation is repeatable, but the script is not a general versioned migration system for incompatible existing schemas. Its ownership-reconciliation query is commented out and does not execute.
 - Database defaults are `jdbc:postgresql://localhost:5432/cemetery`, user `wonhooh`, and an empty password. Configure them with `CEMETERY_DB_URL`, `CEMETERY_DB_USER`, and `CEMETERY_DB_PASSWORD`.
 - The administrator account is in memory and uses `CEMETERY_ADMIN_USERNAME` / `CEMETERY_ADMIN_PASSWORD`. Defaults are `admin` / `change-me`; override them before deployment.
 - The landing page, health endpoint, and Swagger/OpenAPI pages are public. Administrative pages, `/api/admin/**`, and `/api/clients` require the `ADMIN` role.

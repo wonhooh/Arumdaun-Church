@@ -46,7 +46,7 @@ The relational schema is defined in `src/main/resources/schema.sql`:
 - **`lots`** stores the lot number, current client assignment, transfer metadata, saved price, manually maintained `paid_in_full` status, and other information.
 - **`transactions`** stores the transaction ledger. Each row references one lot and records a type, date, amount, method, memo, and client. `transaction_to` records the receiving client for transfers.
 
-The supported transaction types are `PURCHASE`, `PAYMENT`, `REFUND`, `CANCEL`, and `TRANSFER`. Transaction amounts may be zero but cannot be negative. A purchase does not set a lot's price or paid-in-full status: those values are edited separately. Purchase, cancellation, and transfer transactions update the lot's current assignment. On startup, `schema.sql` reconciles assignment and transfer metadata from ownership history.
+The supported transaction types are `PURCHASE`, `PAYMENT`, `REFUND`, `CANCEL`, and `TRANSFER`. Transaction amounts may be zero but cannot be negative. A purchase does not set a lot's price or paid-in-full status: those values are edited separately. Purchase, cancellation, and transfer transactions update the lot's current assignment through application workflows. The ownership-reconciliation query in `schema.sql` is commented out, so startup does not recalculate assignments from transaction history.
 
 The payment-question report considers assigned lots and calculates purchases plus payments minus refunds from the latest purchase date onward, including all transactions on that date. It lists lots whose calculated amount differs from the saved lot price. The manually maintained `paid_in_full` flag does not control report inclusion.
 
@@ -72,14 +72,14 @@ Important configuration properties and environment variables:
 | Administrator password | `CEMETERY_ADMIN_PASSWORD` | `change-me` |
 | PDF reference file | `CEMETERY_REFERENCE_DATA_PATH` | `data/pdf-lot-reference.json` |
 
-The application requires Java 25 or newer, Maven, and PostgreSQL. Spring runs `schema.sql` at startup. Its repeatable table/index creation is not a versioned migration strategy for arbitrary existing schemas; back up production data and handle incompatible-schema conversions separately.
+The application requires Java 25 or newer, Maven, and PostgreSQL. Spring runs `schema.sql` at startup. Its repeatable table/index creation is not a versioned migration strategy for arbitrary existing schemas; back up production data and handle incompatible-schema conversions separately. The commented ownership-reconciliation query is available for deliberate, reviewed repair; it is not part of normal startup.
 
 ## Key Implementation Files
 
-- [CemeteryWebApplication.java](src/main/java/com/arumdaun/church/CemeteryWebApplication.java) - Spring Boot entry point
-- [CemeteryController.java](src/main/java/com/arumdaun/church/CemeteryController.java) - REST API and request validation
-- [PostgresRepository.java](src/main/java/com/arumdaun/church/PostgresRepository.java) - SQL queries, persistence, and reports
-- [SecurityConfig.java](src/main/java/com/arumdaun/church/SecurityConfig.java) - public and administrator access rules
-- [schema.sql](src/main/resources/schema.sql) - PostgreSQL tables, indexes, and ownership reconciliation
-- [PdfReferenceStore.java](src/main/java/com/arumdaun/church/PdfReferenceStore.java) - PDF reference JSON storage and validation
-- [IndividualPaymentReportPdfService.java](src/main/java/com/arumdaun/church/IndividualPaymentReportPdfService.java) - PDF report generation
+- [CemeteryWebApplication.java](../src/main/java/com/arumdaun/church/CemeteryWebApplication.java) - Spring Boot entry point
+- [CemeteryController.java](../src/main/java/com/arumdaun/church/CemeteryController.java) - REST API and request validation
+- [PostgresRepository.java](../src/main/java/com/arumdaun/church/PostgresRepository.java) - SQL queries, persistence, and reports
+- [SecurityConfig.java](../src/main/java/com/arumdaun/church/SecurityConfig.java) - public and administrator access rules
+- [schema.sql](../src/main/resources/schema.sql) - PostgreSQL tables and indexes
+- [PdfReferenceStore.java](../src/main/java/com/arumdaun/church/PdfReferenceStore.java) - PDF reference JSON storage and validation
+- [IndividualPaymentReportPdfService.java](../src/main/java/com/arumdaun/church/IndividualPaymentReportPdfService.java) - PDF report generation

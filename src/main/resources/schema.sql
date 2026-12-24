@@ -46,6 +46,12 @@ CREATE INDEX IF NOT EXISTS idx_transactions_client_id ON transactions(client_id)
 CREATE INDEX IF NOT EXISTS idx_transactions_lot_number ON transactions(lot_number);
 CREATE INDEX IF NOT EXISTS idx_transactions_transaction_to ON transactions(transaction_to);
 
+/*
+Ownership reconciliation is disabled at startup to avoid overwriting lot assignments on every
+application launch. Normal transaction create, edit, delete, and transaction CSV workflows update
+lot ownership. Run this manually only when intentionally repairing assignments from transaction
+history, after reviewing the data and backing up the database.
+
 WITH ownership_events AS (
     SELECT lot_number, transaction_type, client_id, transaction_to, transaction_date, id,
            ROW_NUMBER() OVER (
@@ -89,3 +95,4 @@ WHERE owner_event.event_rank = 1
       OR lot.transferred_from IS DISTINCT FROM latest_transfer.transferred_from
       OR lot.transfer_date IS DISTINCT FROM latest_transfer.transfer_date
   );
+*/
