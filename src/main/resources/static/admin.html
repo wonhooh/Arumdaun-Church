@@ -1,0 +1,879 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Admin | Arumdaun Church Cemetery</title>
+    <style>
+        :root { font-family: system-ui, sans-serif; color: #17202a; background: #f3f6f8; }
+        body { margin: 0; } main { max-width: 1100px; margin: 0 auto; padding: 48px 24px; }
+        .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+        .table-scroll { max-height: 320px; overflow: auto; background: white; margin: 16px 0 32px; }
+        table { width: max-content; min-width: 100%; border-collapse: collapse; }
+        th, td { max-width: 24rem; padding: 12px 14px; border-bottom: 1px solid #d9e1e6; text-align: left; overflow-wrap: anywhere; }
+        th { position: sticky; top: 0; background: #e8eef2; z-index: 1; }
+        .table-actions, .table-toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+        .table-actions button[aria-pressed="true"] { background: #124d34; }
+        th .sortable-header {
+            padding: 0; border-radius: 0; background: transparent; color: inherit;
+            font-weight: 700; text-align: left;
+        }
+        th .sortable-header::after { content: '↕'; margin-left: 6px; color: #64727a; }
+        th[aria-sort="ascending"] .sortable-header::after { content: '↑'; color: #176b45; }
+        th[aria-sort="descending"] .sortable-header::after { content: '↓'; color: #176b45; }
+        th .sortable-header:focus-visible { outline: 2px solid #176b45; outline-offset: 3px; }
+        .table-toolbar { justify-content: space-between; }
+        .table-toolbar > div { display: flex; flex-wrap: wrap; gap: 12px; }
+        .table-toolbar h3 { margin: 0; }
+        .table-scroll.full-table {
+            display: block;
+            width: 100%;
+            max-width: 100%;
+            box-sizing: border-box;
+            max-height: 520px;
+            overflow-x: scroll;
+            overflow-y: auto;
+            scrollbar-width: auto;
+            scrollbar-color: #687780 #d9e1e6;
+        }
+        .table-scroll.full-table table { width: max-content; min-width: max-content; }
+        .table-scroll.full-table th, .table-scroll.full-table td {
+            max-width: none;
+            white-space: nowrap;
+            overflow-wrap: normal;
+        }
+        .table-scroll.full-table.lots-table th:first-child,
+        .table-scroll.full-table.lots-table td:first-child {
+            position: sticky;
+            left: 0;
+            box-sizing: border-box;
+            width: 136px;
+            min-width: 136px;
+            max-width: 136px;
+            background: white;
+            z-index: 2;
+        }
+        .table-scroll.full-table.lots-table th:first-child { background: #e8eef2; z-index: 4; }
+        .table-scroll.full-table.lots-table th:nth-child(2),
+        .table-scroll.full-table.lots-table td:nth-child(2) {
+            position: sticky;
+            left: 136px;
+            background: white;
+            z-index: 2;
+        }
+        .table-scroll.full-table.lots-table th:nth-child(2) { background: #e8eef2; z-index: 4; }
+        .horizontal-scroll-control { margin: 8px 0; }
+        .horizontal-scroll-control label { display: block; margin-bottom: 4px; font-size: .9rem; }
+        .horizontal-scroll-control input {
+            display: block;
+            width: 100%;
+            height: 28px;
+            padding: 0;
+            accent-color: #176b45;
+            cursor: ew-resize;
+        }
+        .table-scroll.full-table::-webkit-scrollbar { height: 14px; }
+        .table-scroll.full-table::-webkit-scrollbar-track { background: #d9e1e6; }
+        .table-scroll.full-table::-webkit-scrollbar-thumb {
+            border: 3px solid #d9e1e6;
+            border-radius: 8px;
+            background: #687780;
+        }
+        .lot-editor { margin: 12px 0 24px; padding: 20px; background: white; }
+        .lot-editor form { max-width: 640px; margin-top: 16px; }
+        .lot-editor-details { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin: 8px 0; }
+        .lot-editor-details p { margin: 0; overflow-wrap: anywhere; }
+        .lot-navigation { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 0 0 8px; }
+        .lot-navigation button { white-space: nowrap; }
+        .lot-navigation button:disabled { cursor: not-allowed; opacity: .55; }
+        .lot-navigation label { min-width: 160px; }
+        .lot-navigation input { box-sizing: border-box; width: 160px; }
+        .lot-navigation-message { margin: 8px 0 0; }
+        .lot-navigation-message:empty { display: none; }
+        .price-and-paid { display: flex; flex-wrap: wrap; align-items: end; gap: 24px; }
+        .price-and-paid > label:first-child { width: min(100%, 280px); }
+        .price-and-paid .checkbox-field { padding-bottom: 10px; }
+        .lot-editor .checkbox-field { display: flex; align-items: center; gap: 10px; }
+        .lot-editor .checkbox-field input { width: auto; }
+        .lot-transactions { margin-top: 24px; padding-top: 20px; border-top: 1px solid #d9e1e6; }
+        .lot-transactions .table-scroll { max-height: 360px; }
+        .transaction-editor { max-width: 760px; margin: 12px 0 24px; padding: 20px; background: white; }
+        .transaction-editor form { margin-top: 16px; }
+        .transaction-payment-details, .transaction-transfer-details { display: grid; gap: 16px; }
+        .transaction-payment-details { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .transaction-transfer-details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .transaction-transfer-details[hidden] { display: none; }
+        .transaction-editor input, .transaction-editor select {
+            box-sizing: border-box;
+            width: 100%;
+            height: 42px;
+            min-height: 42px;
+        }
+        .transaction-editor select {
+            -webkit-appearance: none;
+            appearance: none;
+            background-color: white;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0%200%2012%208'%3E%3Cpath d='m1%201%205%205%205-5' fill='none' stroke='%2352606b' stroke-width='2'/%3E%3C/svg%3E");
+            background-position: right 12px center;
+            background-repeat: no-repeat;
+            background-size: 12px 8px;
+            padding-right: 36px;
+        }
+        .transaction-section { margin-top: 24px; padding-top: 20px; border-top: 1px solid #d9e1e6; }
+        .transaction-list { display: grid; gap: 8px; overflow-x: auto; }
+        .transaction-entry { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(100px, .7fr) minmax(140px, 1fr) minmax(130px, .9fr) minmax(120px, .8fr) minmax(160px, 1.2fr) minmax(145px, 1fr) minmax(180px, 1.2fr) auto; gap: 8px; align-items: end; min-width: 1450px; padding: 12px; border: 1px solid #d9e1e6; border-radius: 6px; }
+        .transaction-entry label { min-width: 0; }
+        .transaction-entry input, .transaction-entry select { box-sizing: border-box; width: 100%; min-width: 0; }
+        .transaction-entry .transaction-amount-label { white-space: nowrap; }
+        .transaction-entry [data-remove-transaction] { white-space: nowrap; }
+        form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; background: white; padding: 24px; }
+        label { display: grid; gap: 6px; font-weight: 700; } input { padding: 10px; border: 1px solid #b9c5cc; border-radius: 4px; font: inherit; }
+        select { padding: 10px; border: 1px solid #b9c5cc; border-radius: 4px; font: inherit; }
+        .wide { grid-column: 1 / -1; } .actions { display: flex; gap: 12px; align-items: center; }
+        button, a { padding: 10px 16px; border: 0; border-radius: 6px; background: #176b45; color: white; text-decoration: none; font: inherit; cursor: pointer; }
+        @media (max-width: 650px) {
+            form { grid-template-columns: 1fr; }
+            .wide { grid-column: auto; }
+            .transaction-payment-details, .transaction-transfer-details { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body><main>
+    <p><a href="/">Home</a></p>
+    <section aria-labelledby="table-data-heading">
+        <h2 id="table-data-heading">Database tables</h2>
+        <p>Select a table to view all its records, download a CSV, or upload a CSV to insert or update records. Click a lot column heading to sort; repeated clicks reverse the order. Upserts use client ID, lot number, or transaction ID as the matching key.</p>
+        <div class="table-actions" aria-label="Choose a database table">
+            <button type="button" data-table="clients" aria-pressed="false">Clients</button>
+            <button type="button" data-table="lots" aria-pressed="false">Lots</button>
+            <button type="button" data-table="transactions" aria-pressed="false">Transactions</button>
+        </div>
+        <p id="table-message" role="status" aria-live="polite"></p>
+        <div class="table-toolbar" id="table-toolbar" hidden>
+            <h3 id="selected-table-title"></h3>
+            <div>
+                <a id="open-lot-reference" href="/lot-reference.html" hidden>PDF verification</a>
+                <button id="download-table" type="button" disabled>Download CSV</button>
+                <button id="upload-table" type="button" disabled>Upload CSV</button>
+                <input id="upload-table-file" type="file" accept=".csv,text/csv" hidden>
+            </div>
+        </div>
+        <div class="horizontal-scroll-control" id="horizontal-scroll-control" hidden>
+            <label for="table-horizontal-scroll">Scroll table horizontally</label>
+            <input id="table-horizontal-scroll" type="range" min="0" max="0" value="0"
+                   aria-controls="admin-table-container" aria-label="Scroll table horizontally">
+        </div>
+        <div class="table-scroll full-table" id="admin-table-container" hidden>
+            <table>
+                <thead id="admin-table-head"></thead>
+                <tbody id="admin-table-body"></tbody>
+            </table>
+        </div>
+        <section id="lot-editor" class="lot-editor" aria-labelledby="lot-editor-heading" hidden>
+            <h3 id="lot-editor-heading">View / Edit lot</h3>
+            <div class="lot-navigation" aria-label="Navigate lots">
+                <button id="previous-lot" type="button">Previous lot</button>
+                <button id="next-lot" type="button">Next lot</button>
+                <label for="jump-lot-number">Jump to lot
+                    <input id="jump-lot-number" type="number" min="1" max="500" step="1" inputmode="numeric">
+                </label>
+                <button id="jump-to-lot" type="button">Go</button>
+            </div>
+            <p id="lot-navigation-message" class="lot-navigation-message" role="status" aria-live="polite"></p>
+            <div class="lot-editor-details">
+                <p><strong>Lot number:</strong> <span id="lot-editor-number"></span></p>
+                <p><strong>Client ID:</strong> <span id="lot-editor-client"></span></p>
+            </div>
+            <p id="lot-editor-message" role="status" aria-live="polite"></p>
+            <p><a id="verify-lot-reference" href="/lot-reference.html">Compare this lot with the PDF reference</a></p>
+            <form id="lot-editor-form">
+                <div class="price-and-paid wide">
+                    <label>Price <input name="price" type="number" min="0" step="0.01" required></label>
+                    <label class="checkbox-field">
+                        <input name="paidInFull" type="checkbox">
+                        Paid in full
+                    </label>
+                </div>
+                <label class="wide">Information <input name="information"></label>
+                <div class="wide actions">
+                    <button type="submit">Save lot</button>
+                    <button id="cancel-lot-edit" type="button">Close</button>
+                </div>
+            </form>
+            <section id="lot-transactions" class="lot-transactions" aria-labelledby="lot-transactions-heading" hidden>
+                <h3 id="lot-transactions-heading">Transactions for lot <span id="lot-transactions-number"></span></h3>
+                <p id="lot-transactions-message" role="status" aria-live="polite"></p>
+                <div class="table-scroll">
+                    <table>
+                        <thead>
+                            <tr><th>Date</th><th>Type</th><th>Amount</th><th>Method</th><th>Memo</th><th>Transaction ID</th><th>Transfer From Client ID</th></tr>
+                        </thead>
+                        <tbody id="lot-transactions-rows"></tbody>
+                    </table>
+                </div>
+            </section>
+        </section>
+        <section id="admin-transaction-editor" class="transaction-editor" aria-labelledby="admin-transaction-editor-heading" hidden>
+            <h3 id="admin-transaction-editor-heading">View / Edit transaction</h3>
+            <p id="admin-transaction-editor-message" role="status" aria-live="polite"></p>
+            <p><strong>Transaction ID:</strong> <span id="admin-transaction-id"></span>
+                <strong>Client ID:</strong> <span id="admin-transaction-client"></span></p>
+            <form id="admin-transaction-editor-form">
+                <label>Type
+                    <select name="transactionType" required>
+                        <option value="PURCHASE">Purchase</option>
+                        <option value="PAYMENT">Payment</option>
+                        <option value="REFUND">Refund</option>
+                        <option value="CANCEL">Cancel</option>
+                        <option value="TRANSFER">Transfer</option>
+                    </select>
+                </label>
+                <label>Lot number <input name="lotNumber" type="number" min="1" max="500" step="1" required></label>
+                <div class="wide transaction-payment-details">
+                    <label>Date <input name="transactionDate" type="date" required></label>
+                    <label>Amount <input name="amount" type="number" min="0" step="0.01" required></label>
+                    <label>Method <input name="method"></label>
+                </div>
+                <div id="admin-transaction-transfer-fields" class="wide transaction-transfer-details" hidden>
+                    <label>Direction
+                        <select name="transferDirection">
+                            <option value="OUT">Transfer out</option>
+                            <option value="IN">Transfer in</option>
+                        </select>
+                    </label>
+                    <label>
+                        <span id="admin-transfer-client-label">Transfer to</span>
+                        <select name="otherClientId"></select>
+                    </label>
+                </div>
+                <label class="wide">Memo <input name="memo" maxlength="2000"></label>
+                <div class="wide actions">
+                    <button type="submit">Save transaction</button>
+                    <button id="cancel-admin-transaction-edit" type="button">Close</button>
+                </div>
+            </form>
+        </section>
+    </section>
+</main><script src="/display-format.js"></script>
+<script>
+    const tableButtons = document.querySelectorAll('[data-table]');
+    const tableMessage = document.querySelector('#table-message');
+    const downloadTableButton = document.querySelector('#download-table');
+    const uploadTableButton = document.querySelector('#upload-table');
+    const uploadTableFile = document.querySelector('#upload-table-file');
+    const tableToolbar = document.querySelector('#table-toolbar');
+    const openLotReference = document.querySelector('#open-lot-reference');
+    const tableContainer = document.querySelector('#admin-table-container');
+    const tableHead = document.querySelector('#admin-table-head');
+    const tableBody = document.querySelector('#admin-table-body');
+    const horizontalScrollControl = document.querySelector('#horizontal-scroll-control');
+    const horizontalScroll = document.querySelector('#table-horizontal-scroll');
+    const lotEditor = document.querySelector('#lot-editor');
+    const lotEditorForm = document.querySelector('#lot-editor-form');
+    const lotTransactionsPanel = document.querySelector('#lot-transactions');
+    const lotTransactionsRows = document.querySelector('#lot-transactions-rows');
+    const adminTransactionEditor = document.querySelector('#admin-transaction-editor');
+    const adminTransactionForm = document.querySelector('#admin-transaction-editor-form');
+    let editingLotNumber = null;
+    let editingAdminTransactionId = null;
+    let selectedTable = null;
+    let adminClients = null;
+    let lotSort = { column: 'lot_number', direction: 1 };
+    let transactionSort = { column: 'lot_number', direction: 1 };
+    const sortableTransactionColumns = new Set([
+        'lot_number', 'transaction_date', 'transaction_type', 'amount', 'method'
+    ]);
+    const escapeHtml = value => String(value ?? '').replace(/[&<>'\"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '\"': '&quot;' }[character]));
+    const moneyColumns = new Set(['price', 'total_price', 'amount_paid', 'amount', 'refund_amount']);
+    const dateColumns = new Set(['date', 'transaction_date', 'cancellation_date', 'deleted_date']);
+    const loadAdminClients = async () => {
+        if (adminClients) return adminClients;
+        const response = await fetch('/api/admin/clients', { cache: 'no-store' });
+        if (!response.ok) throw new Error('Unable to load clients for the transfer.');
+        adminClients = await response.json();
+        return adminClients;
+    };
+    const updateAdminTransferFields = () => {
+        const isTransfer = adminTransactionForm.elements.transactionType.value === 'TRANSFER';
+        document.querySelector('#admin-transaction-transfer-fields').hidden = !isTransfer;
+        adminTransactionForm.elements.otherClientId.required = isTransfer;
+        document.querySelector('#admin-transfer-client-label').textContent =
+            adminTransactionForm.elements.transferDirection.value === 'OUT' ? 'Transfer to' : 'Transfer from';
+        const amount = adminTransactionForm.elements.amount;
+        amount.disabled = isTransfer || adminTransactionForm.elements.transactionType.value === 'CANCEL';
+        amount.required = !amount.disabled;
+        if (amount.disabled) amount.value = '0';
+    };
+    adminTransactionForm.elements.transactionType.addEventListener('change', updateAdminTransferFields);
+    adminTransactionForm.elements.transferDirection.addEventListener('change', updateAdminTransferFields);
+    const formatTableValue = (value, column) => {
+        if (value === null || value === undefined) return '';
+        if (moneyColumns.has(column)) return DisplayFormats.formatMoney(value);
+        if (dateColumns.has(column) || column.endsWith('_date')) return DisplayFormats.formatDate(value);
+        if (column === 'phone1' || column === 'phone2') return DisplayFormats.formatPhone(value);
+        return Array.isArray(value) ? value.join(', ') : value;
+    };
+    const compareLotValues = (left, right) => {
+        if (left === null || left === undefined) return right === null || right === undefined ? 0 : 1;
+        if (right === null || right === undefined) return -1;
+        if (typeof left === 'number' && typeof right === 'number') return left - right;
+        if (typeof left === 'boolean' && typeof right === 'boolean') return Number(left) - Number(right);
+        return String(left).localeCompare(String(right), undefined, { numeric: true, sensitivity: 'base' });
+    };
+    const renderLotRows = () => {
+        if (!selectedTable || selectedTable.name !== 'lots') return;
+        const sortColumnIndex = selectedTable.columns.indexOf(lotSort.column);
+        const lotNumberIndex = selectedTable.columns.indexOf('lot_number');
+        const sortedRows = selectedTable.rows
+            .map((row, originalIndex) => ({ row, originalIndex }))
+            .sort((left, right) => {
+                const leftValue = left.row[sortColumnIndex];
+                const rightValue = right.row[sortColumnIndex];
+                const leftMissing = leftValue === null || leftValue === undefined;
+                const rightMissing = rightValue === null || rightValue === undefined;
+                if (leftMissing !== rightMissing) return leftMissing ? 1 : -1;
+                const comparison = compareLotValues(leftValue, rightValue);
+                return comparison
+                    ? comparison * lotSort.direction
+                    : left.originalIndex - right.originalIndex;
+            });
+        tableBody.innerHTML = sortedRows.length
+            ? sortedRows.map(({ row }) => {
+                const cells = row.map((value, index) =>
+                    `<td>${escapeHtml(formatTableValue(value, selectedTable.columns[index]))}</td>`
+                ).join('');
+                const lotNumber = row[lotNumberIndex];
+                return `<tr><td><button type="button" data-edit-lot="${escapeHtml(lotNumber)}">View / Edit</button></td>${cells}</tr>`;
+            }).join('')
+            : `<tr><td colspan="${selectedTable.columns.length + 1}">No records found.</td></tr>`;
+        tableHead.querySelectorAll('[data-lot-sort-header]').forEach(header => {
+            const isSorted = header.dataset.lotSortHeader === lotSort.column;
+            header.setAttribute('aria-sort', isSorted
+                ? lotSort.direction === 1 ? 'ascending' : 'descending'
+                : 'none');
+        });
+    };
+    const renderTransactionRows = () => {
+        if (!selectedTable || selectedTable.name !== 'transactions') return;
+        const defaultSortColumns = ['lot_number', 'transaction_date'];
+        const sortKeys = [
+            { column: transactionSort.column, direction: transactionSort.direction },
+            ...defaultSortColumns
+                .filter(column => column !== transactionSort.column)
+                .map(column => ({ column, direction: 1 }))
+        ];
+        const sortedRows = selectedTable.rows
+            .map((row, originalIndex) => ({ row, originalIndex }))
+            .sort((left, right) => {
+                for (const sortKey of sortKeys) {
+                    const columnIndex = selectedTable.columns.indexOf(sortKey.column);
+                    const leftValue = left.row[columnIndex];
+                    const rightValue = right.row[columnIndex];
+                    const leftMissing = leftValue === null || leftValue === undefined;
+                    const rightMissing = rightValue === null || rightValue === undefined;
+                    if (leftMissing !== rightMissing) return leftMissing ? 1 : -1;
+                    const comparison = compareLotValues(leftValue, rightValue);
+                    if (comparison) return comparison * sortKey.direction;
+                }
+                return left.originalIndex - right.originalIndex;
+            });
+        const idColumnIndex = selectedTable.columns.indexOf('id');
+        tableBody.innerHTML = sortedRows.length
+            ? sortedRows.map(({ row }) => {
+                const cells = row.map((value, index) =>
+                    `<td>${escapeHtml(formatTableValue(value, selectedTable.columns[index]))}</td>`
+                ).join('');
+                const transactionId = row[idColumnIndex];
+                return `<tr><td><button type="button" data-edit-admin-transaction="${escapeHtml(transactionId)}">View / Edit</button></td>${cells}</tr>`;
+            }).join('')
+            : `<tr><td colspan="${selectedTable.columns.length + 1}">No records found.</td></tr>`;
+        tableHead.querySelectorAll('[data-sort-transaction-header]').forEach(header => {
+            const isSorted = header.dataset.sortTransactionHeader === transactionSort.column;
+            header.setAttribute('aria-sort', isSorted
+                ? transactionSort.direction === 1 ? 'ascending' : 'descending'
+                : 'none');
+        });
+    };
+    const showLotTransactions = async lotNumber => {
+        adminTransactionEditor.hidden = true;
+        lotTransactionsPanel.hidden = false;
+        document.querySelector('#lot-transactions-number').textContent = lotNumber;
+        document.querySelector('#lot-transactions-message').textContent = 'Loading transactions...';
+        lotTransactionsRows.replaceChildren();
+        try {
+            const response = await fetch(`/api/admin/lots/${encodeURIComponent(lotNumber)}/transactions`);
+            const transactions = await response.json().catch(() => []);
+            if (!response.ok) {
+                throw new Error(transactions.detail || 'Unable to load lot transactions.');
+            }
+            lotTransactionsRows.innerHTML = transactions.length
+                ? transactions.map(transaction => `<tr>
+                    <td>${escapeHtml(DisplayFormats.formatDate(transaction.transactionDate))}</td>
+                    <td>${escapeHtml(transaction.transactionType)}</td>
+                    <td>${escapeHtml(DisplayFormats.formatMoney(transaction.amount))}</td>
+                    <td>${escapeHtml(transaction.method)}</td>
+                    <td>${escapeHtml(transaction.memo)}</td>
+                    <td>${escapeHtml(transaction.id)}</td>
+                    <td>${escapeHtml(transaction.transactionType === 'TRANSFER' ? transaction.clientId : '')}</td>
+                </tr>`).join('')
+                : '<tr><td colspan="8">No transactions recorded for this lot.</td></tr>';
+            document.querySelector('#lot-transactions-message').textContent =
+                `${transactions.length} transaction${transactions.length === 1 ? '' : 's'} loaded in date order.`;
+        } catch (error) {
+            lotTransactionsRows.replaceChildren();
+            document.querySelector('#lot-transactions-message').textContent =
+                error.message || 'Unable to load lot transactions.';
+        }
+        lotTransactionsPanel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
+    const updateHorizontalScroll = () => {
+        const maxScroll = Math.max(0, tableContainer.scrollWidth - tableContainer.clientWidth);
+        horizontalScroll.max = String(maxScroll);
+        horizontalScroll.value = String(Math.min(tableContainer.scrollLeft, maxScroll));
+        horizontalScrollControl.hidden = maxScroll === 0;
+    };
+    horizontalScroll.addEventListener('input', () => {
+        tableContainer.scrollLeft = Number(horizontalScroll.value);
+    });
+    tableContainer.addEventListener('scroll', () => {
+        horizontalScroll.value = String(tableContainer.scrollLeft);
+    });
+    window.addEventListener('resize', updateHorizontalScroll);
+    const showTable = async button => {
+        const tableName = button.dataset.table;
+        tableMessage.textContent = `Loading ${tableName}...`;
+        downloadTableButton.disabled = true;
+        uploadTableButton.disabled = true;
+        try {
+            const response = await fetch(`/api/admin/tables/${encodeURIComponent(tableName)}`);
+            if (!response.ok) throw new Error(`Unable to load ${tableName}.`);
+            const data = await response.json();
+            selectedTable = data;
+            const hasClientActions = data.name === 'clients';
+            const hasLotActions = data.name === 'lots';
+            const hasTransactionActions = data.name === 'transactions';
+            const hasRowActions = hasClientActions || hasLotActions || hasTransactionActions;
+            openLotReference.hidden = !hasLotActions;
+            openLotReference.href = '/lot-reference.html';
+            tableContainer.classList.toggle('lots-table', hasLotActions);
+            lotEditor.hidden = true;
+            lotTransactionsPanel.hidden = true;
+            adminTransactionEditor.hidden = true;
+            document.querySelector('#selected-table-title').textContent =
+                `${data.name.charAt(0).toUpperCase()}${data.name.slice(1)}`;
+            tableHead.innerHTML =
+                `<tr>${hasRowActions ? '<th scope="col">Actions</th>' : ''}${data.columns.map(column =>
+                    data.name === 'lots'
+                        ? `<th scope="col" data-lot-sort-header="${escapeHtml(column)}" aria-sort="none">
+                            <button class="sortable-header" type="button"
+                                    data-sort-lot-column="${escapeHtml(column)}">${escapeHtml(column)}</button>
+                           </th>`
+                        : hasTransactionActions && sortableTransactionColumns.has(column)
+                            ? `<th scope="col" data-sort-transaction-header="${escapeHtml(column)}" aria-sort="none">
+                                <button class="sortable-header" type="button"
+                                        data-sort-transaction-column="${escapeHtml(column)}">${escapeHtml(column)}</button>
+                               </th>`
+                        : `<th scope="col">${escapeHtml(column === 'transaction_to' ? 'transfer_to' : column)}</th>`
+                ).join('')}</tr>`;
+            if (hasLotActions) {
+                lotSort = { column: 'lot_number', direction: 1 };
+                renderLotRows();
+            } else if (hasTransactionActions) {
+                renderTransactionRows();
+            } else {
+                tableBody.innerHTML = data.rows.length
+                    ? data.rows.map(row => {
+                        const cells = row.map((value, index) =>
+                            `<td>${escapeHtml(formatTableValue(value, data.columns[index]))}</td>`
+                        ).join('');
+                        const rowId = row[data.columns.indexOf('id')];
+                        let actions = '';
+                        if (hasClientActions) {
+                            actions = `<a href="/clients-admin.html?clientId=${encodeURIComponent(rowId)}">View / Edit</a>`;
+                        } else if (hasTransactionActions) {
+                            actions = `<button type="button" data-edit-admin-transaction="${escapeHtml(rowId)}">View / Edit</button>`;
+                        }
+                        return `<tr>${hasRowActions ? `<td>${actions}</td>` : ''}${cells}</tr>`;
+                    }).join('')
+                    : `<tr><td colspan="${data.columns.length + (hasRowActions ? 1 : 0)}">No records found.</td></tr>`;
+            }
+            tableContainer.hidden = false;
+            const table = tableContainer.querySelector('table');
+            table.style.minWidth =
+                `${Math.max((data.columns.length + (hasRowActions ? 1 : 0)) * 150, tableContainer.clientWidth)}px`;
+            tableContainer.scrollLeft = 0;
+            tableToolbar.hidden = false;
+            downloadTableButton.disabled = false;
+            uploadTableButton.disabled = false;
+            tableButtons.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+            tableMessage.textContent = `${data.rows.length} record${data.rows.length === 1 ? '' : 's'} loaded.`;
+            requestAnimationFrame(updateHorizontalScroll);
+        } catch (error) {
+            selectedTable = null;
+            tableContainer.hidden = true;
+            tableToolbar.hidden = true;
+            horizontalScrollControl.hidden = true;
+            tableContainer.classList.remove('lots-table');
+            lotEditor.hidden = true;
+            tableButtons.forEach(item => item.setAttribute('aria-pressed', 'false'));
+            document.querySelector('#selected-table-title').textContent = '';
+            tableMessage.textContent = error.message || `Unable to load ${tableName}.`;
+        }
+    };
+    tableButtons.forEach(button => button.addEventListener('click', () => showTable(button)));
+    tableHead.addEventListener('click', event => {
+        const transactionSortButton = event.target.closest('[data-sort-transaction-column]');
+        if (transactionSortButton && selectedTable?.name === 'transactions') {
+            const column = transactionSortButton.dataset.sortTransactionColumn;
+            transactionSort = {
+                column,
+                direction: transactionSort.column === column ? transactionSort.direction * -1 : 1
+            };
+            renderTransactionRows();
+            return;
+        }
+        const sortButton = event.target.closest('[data-sort-lot-column]');
+        if (!sortButton || selectedTable?.name !== 'lots') return;
+        const column = sortButton.dataset.sortLotColumn;
+        lotSort = {
+            column,
+            direction: lotSort.column === column ? lotSort.direction * -1 : 1
+        };
+        renderLotRows();
+    });
+    tableContainer.addEventListener('click', async event => {
+        const editLotButton = event.target.closest('[data-edit-lot]');
+        if (editLotButton && selectedTable?.name === 'lots') {
+            showLotEditor(editLotButton.dataset.editLot);
+            await showLotTransactions(editLotButton.dataset.editLot);
+            return;
+        }
+        const button = event.target.closest('[data-edit-admin-transaction]');
+        if (!button || !selectedTable || selectedTable.name !== 'transactions') return;
+        const transactionId = button.dataset.editAdminTransaction;
+        const row = selectedTable.rows.find(item =>
+            String(item[selectedTable.columns.indexOf('id')]) === transactionId);
+        if (!row) return;
+        const value = column => row[selectedTable.columns.indexOf(column)];
+        editingAdminTransactionId = transactionId;
+        document.querySelector('#admin-transaction-id').textContent = transactionId;
+        document.querySelector('#admin-transaction-client').textContent = value('client_id') ?? '';
+        adminTransactionForm.elements.transactionType.value = value('transaction_type') ?? '';
+        adminTransactionForm.elements.lotNumber.value = value('lot_number') ?? '';
+        adminTransactionForm.elements.amount.value = value('amount') ?? 0;
+        adminTransactionForm.elements.method.value = value('method') ?? '';
+        adminTransactionForm.elements.transactionDate.value = value('transaction_date') ?? '';
+        adminTransactionForm.elements.memo.value = value('memo') ?? '';
+        const isTransfer = value('transaction_type') === 'TRANSFER';
+        if (isTransfer) {
+            try {
+                const clients = await loadAdminClients();
+                const currentClientId = String(value('client_id'));
+                const transactionFrom = currentClientId;
+                const transactionTo = String(value('transaction_to'));
+                const direction = transactionFrom === currentClientId ? 'OUT' : 'IN';
+                const otherClientId = direction === 'OUT' ? transactionTo : transactionFrom;
+                adminTransactionForm.elements.otherClientId.innerHTML =
+                    `<option value="">Choose client</option>${clients
+                        .filter(client => client.id !== currentClientId)
+                        .map(client => `<option value="${escapeHtml(client.id)}">${escapeHtml([
+                            client.koreanName,
+                            [client.englishGivenName, client.englishMiddleName, client.englishSurname]
+                                .filter(Boolean).join(' ')
+                        ].filter(Boolean).join(' / '))}</option>`).join('')}`;
+                adminTransactionForm.elements.transferDirection.value = direction;
+                adminTransactionForm.elements.otherClientId.value = otherClientId;
+            } catch (error) {
+                document.querySelector('#admin-transaction-editor-message').textContent =
+                    error.message || 'Unable to load clients for the transfer.';
+                return;
+            }
+        } else {
+            adminTransactionForm.elements.otherClientId.innerHTML = '';
+        }
+        updateAdminTransferFields();
+        document.querySelector('#admin-transaction-editor-message').textContent = '';
+        adminTransactionEditor.hidden = false;
+        adminTransactionEditor.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    document.querySelector('#cancel-admin-transaction-edit').addEventListener('click', () => {
+        adminTransactionEditor.hidden = true;
+        editingAdminTransactionId = null;
+    });
+    adminTransactionForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (editingAdminTransactionId === null) return;
+        const saveButton = adminTransactionForm.querySelector('[type="submit"]');
+        saveButton.disabled = true;
+        document.querySelector('#admin-transaction-editor-message').textContent = 'Saving transaction...';
+        try {
+            const type = adminTransactionForm.elements.transactionType.value;
+            const response = await fetch(
+                `/api/admin/transactions/${encodeURIComponent(editingAdminTransactionId)}`,
+                {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        transactionType: type,
+                        lotNumber: Number(adminTransactionForm.elements.lotNumber.value),
+                        amount: ['CANCEL', 'TRANSFER'].includes(type)
+                            ? 0 : Number(adminTransactionForm.elements.amount.value),
+                        method: adminTransactionForm.elements.method.value,
+                        transactionDate: adminTransactionForm.elements.transactionDate.value,
+                        memo: adminTransactionForm.elements.memo.value,
+                        transferDirection: type === 'TRANSFER'
+                            ? adminTransactionForm.elements.transferDirection.value : null,
+                        otherClientId: type === 'TRANSFER'
+                            ? adminTransactionForm.elements.otherClientId.value || null : null
+                    })
+                });
+            const responseText = await response.text();
+            let result = {};
+            if (responseText) {
+                try {
+                    result = JSON.parse(responseText);
+                } catch {
+                    result.detail = responseText.trim().slice(0, 400);
+                }
+            }
+            if (!response.ok) {
+                throw new Error(result.detail || result.message || result.error
+                    || `HTTP ${response.status} ${response.statusText}`.trim());
+            }
+            const button = [...tableButtons].find(item => item.dataset.table === 'transactions');
+            if (button) await showTable(button);
+            const updatedButton = [...tableContainer.querySelectorAll('[data-edit-admin-transaction]')]
+                .find(item => item.dataset.editAdminTransaction === editingAdminTransactionId);
+            if (updatedButton) {
+                updatedButton.click();
+                document.querySelector('#admin-transaction-editor-message').textContent = 'Transaction saved.';
+            }
+        } catch (error) {
+            document.querySelector('#admin-transaction-editor-message').textContent =
+                error.message || 'Unable to save transaction.';
+        } finally {
+            saveButton.disabled = false;
+        }
+    });
+    const showLotEditor = lotNumber => {
+        if (!selectedTable || selectedTable.name !== 'lots') return;
+        const row = selectedTable.rows.find(item =>
+            String(item[selectedTable.columns.indexOf('lot_number')]) === String(lotNumber));
+        if (!row) return;
+        const value = column => row[selectedTable.columns.indexOf(column)];
+        editingLotNumber = String(value('lot_number'));
+        document.querySelector('#verify-lot-reference').href =
+            `/lot-reference.html?lotNumber=${encodeURIComponent(editingLotNumber)}`;
+        document.querySelector('#lot-editor-number').textContent = editingLotNumber;
+        document.querySelector('#lot-editor-client').textContent = value('client_id') || 'Unassigned';
+        lotEditorForm.elements.price.value = value('price');
+        lotEditorForm.elements.information.value = value('information') ?? '';
+        lotEditorForm.elements.paidInFull.checked = value('paid_in_full') === true;
+        document.querySelector('#lot-editor-message').textContent = '';
+        updateLotNavigation();
+        lotEditor.hidden = false;
+        lotEditor.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
+    document.querySelector('#cancel-lot-edit').addEventListener('click', () => {
+        lotEditor.hidden = true;
+        editingLotNumber = null;
+    });
+    const lotNumbersInTable = () => {
+        if (!selectedTable || selectedTable.name !== 'lots') return [];
+        const lotNumberIndex = selectedTable.columns.indexOf('lot_number');
+        return [...new Set(selectedTable.rows
+            .map(row => Number(row[lotNumberIndex]))
+            .filter(lotNumber => Number.isInteger(lotNumber) && lotNumber >= 1))]
+            .sort((left, right) => left - right);
+    };
+    const updateLotNavigation = () => {
+        const lotNumbers = lotNumbersInTable();
+        const currentIndex = lotNumbers.indexOf(Number(editingLotNumber));
+        document.querySelector('#previous-lot').disabled = currentIndex <= 0;
+        document.querySelector('#next-lot').disabled =
+            currentIndex < 0 || currentIndex >= lotNumbers.length - 1;
+        document.querySelector('#jump-lot-number').value = '';
+        document.querySelector('#lot-navigation-message').textContent =
+            lotNumbers.length ? '' : 'No lots are available.';
+    };
+    const navigateToLot = async lotNumber => {
+        const lotNumbers = lotNumbersInTable();
+        if (!lotNumbers.includes(lotNumber)) {
+            document.querySelector('#lot-navigation-message').textContent =
+                `Lot ${lotNumber} was not found.`;
+            return;
+        }
+        showLotEditor(String(lotNumber));
+        await showLotTransactions(String(lotNumber));
+    };
+    document.querySelector('#previous-lot').addEventListener('click', () => {
+        const lotNumbers = lotNumbersInTable();
+        const currentIndex = lotNumbers.indexOf(Number(editingLotNumber));
+        if (currentIndex > 0) navigateToLot(lotNumbers[currentIndex - 1]);
+    });
+    document.querySelector('#next-lot').addEventListener('click', () => {
+        const lotNumbers = lotNumbersInTable();
+        const currentIndex = lotNumbers.indexOf(Number(editingLotNumber));
+        if (currentIndex >= 0 && currentIndex < lotNumbers.length - 1) {
+            navigateToLot(lotNumbers[currentIndex + 1]);
+        }
+    });
+    document.querySelector('#jump-to-lot').addEventListener('click', () => {
+        const jumpInput = document.querySelector('#jump-lot-number');
+        const lotNumber = Number(jumpInput.value);
+        if (!jumpInput.value || !Number.isInteger(lotNumber) || lotNumber < 1 || lotNumber > 500) {
+            document.querySelector('#lot-navigation-message').textContent =
+                'Enter a whole lot number between 1 and 500.';
+            return;
+        }
+        navigateToLot(lotNumber);
+    });
+    document.querySelector('#jump-lot-number').addEventListener('keydown', event => {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            document.querySelector('#jump-to-lot').click();
+        }
+    });
+    lotEditorForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (editingLotNumber === null) return;
+        const saveButton = lotEditorForm.querySelector('[type="submit"]');
+        saveButton.disabled = true;
+        document.querySelector('#lot-editor-message').textContent = 'Saving lot...';
+        try {
+            const response = await fetch(`/api/admin/lots/${encodeURIComponent(editingLotNumber)}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    price: Number(lotEditorForm.elements.price.value),
+                    information: lotEditorForm.elements.information.value,
+                    paidInFull: lotEditorForm.elements.paidInFull.checked
+                })
+            });
+            const responseText = await response.text();
+            let result = {};
+            if (responseText) {
+                try {
+                    result = JSON.parse(responseText);
+                } catch {
+                    result.detail = responseText.trim().slice(0, 400);
+                }
+            }
+            if (!response.ok) {
+                const reason = result.detail || result.message || result.error
+                    || `HTTP ${response.status} ${response.statusText}`.trim();
+                const guidance = response.status === 404 && !result.detail && !result.message
+                    ? ' The running application may need to be rebuilt and restarted with the latest code.'
+                    : '';
+                throw new Error(`Unable to save lot: ${reason}.${guidance}`);
+            }
+            const button = [...tableButtons].find(item => item.dataset.table === 'lots');
+            if (button) await showTable(button);
+            const updatedLotButton = [...tableContainer.querySelectorAll('[data-edit-lot]')]
+                .find(item => item.dataset.editLot === editingLotNumber);
+            if (updatedLotButton) {
+                showLotEditor(updatedLotButton.dataset.editLot);
+                await showLotTransactions(updatedLotButton.dataset.editLot);
+                document.querySelector('#lot-editor-message').textContent = 'Lot saved.';
+            }
+        } catch (error) {
+            document.querySelector('#lot-editor-message').textContent = error.message || 'Unable to save lot.';
+        } finally {
+            saveButton.disabled = false;
+        }
+    });
+    uploadTableButton.addEventListener('click', () => {
+        if (selectedTable) uploadTableFile.click();
+    });
+    uploadTableFile.addEventListener('change', async () => {
+        const file = uploadTableFile.files[0];
+        const tableName = selectedTable?.name;
+        if (!file || !tableName) return;
+        uploadTableButton.disabled = true;
+        tableMessage.textContent = `Uploading ${file.name}...`;
+        try {
+            const formData = new FormData();
+            formData.append('file', file);
+            const response = await fetch(`/api/admin/tables/${encodeURIComponent(tableName)}`, {
+                method: 'POST',
+                body: formData
+            });
+            const responseText = await response.text();
+            let result = {};
+            if (responseText) {
+                try {
+                    result = JSON.parse(responseText);
+                } catch {
+                    result.detail = responseText.trim().slice(0, 400);
+                }
+            }
+            if (!response.ok) {
+                const reason = result.detail || result.message || result.error || result.title
+                    || `HTTP ${response.status} ${response.statusText}`.trim();
+                throw new Error(`CSV upload failed: ${reason}`);
+            }
+            tableMessage.textContent = `${result.rowsProcessed} row${result.rowsProcessed === 1 ? '' : 's'} uploaded.`;
+            const button = [...tableButtons].find(item => item.dataset.table === tableName);
+            if (button) await showTable(button);
+        } catch (error) {
+            tableMessage.textContent = error.message || 'Unable to upload CSV.';
+            uploadTableButton.disabled = false;
+        } finally {
+            uploadTableFile.value = '';
+        }
+    });
+    downloadTableButton.addEventListener('click', () => {
+        if (!selectedTable) return;
+        const requestedName = window.prompt(
+            'Enter a file name for the CSV download:',
+            `${selectedTable.name}.csv`
+        );
+        if (requestedName === null) return;
+        let fileName = requestedName.trim();
+        if (!fileName) return;
+        fileName = `${fileName.replace(/\.csv$/i, '')}.csv`;
+
+        const csvValue = value => {
+            let text = value === null || value === undefined
+                ? ''
+                : Array.isArray(value) ? JSON.stringify(value) : String(value);
+            if (typeof value === 'string' && /^[\t\r ]*[=+\-@]/.test(text)) text = `'${text}`;
+            return `"${text.replace(/"/g, '""')}"`;
+        };
+        const lines = [
+            selectedTable.columns.map(csvValue).join(','),
+            ...selectedTable.rows.map(row => row.map(csvValue).join(','))
+        ];
+        const blob = new Blob(['\uFEFF', lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = fileName;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 0);
+    });
+    const openRequestedLot = async () => {
+        const requestedLotNumber = new URLSearchParams(window.location.search).get('lotNumber');
+        if (requestedLotNumber === null) return;
+        const lotNumber = Number(requestedLotNumber);
+        if (!/^\d+$/.test(requestedLotNumber) || lotNumber < 1 || lotNumber > 500) {
+            tableMessage.textContent = 'The requested lot number must be between 1 and 500.';
+            return;
+        }
+        const lotsButton = [...tableButtons].find(button => button.dataset.table === 'lots');
+        if (!lotsButton) return;
+        await showTable(lotsButton);
+        if (selectedTable?.name !== 'lots') return;
+        const lotNumberIndex = selectedTable.columns.indexOf('lot_number');
+        const lotExists = selectedTable.rows.some(row => Number(row[lotNumberIndex]) === lotNumber);
+        if (!lotExists) {
+            tableMessage.textContent = `Lot ${lotNumber} was not found.`;
+            return;
+        }
+        showLotEditor(String(lotNumber));
+        await showLotTransactions(String(lotNumber));
+    };
+    openRequestedLot();
+</script></body></html>

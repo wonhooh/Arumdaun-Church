@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -15,10 +14,10 @@ public class CemeterySystem implements Serializable {
 
     private static final long serialVersionUID = 1L;
     private Map<String, CemeteryLot> lots = new TreeMap<>();
-    private Map<Integer, Client> clients = new TreeMap<>();
+    private Map<UUID, Client> clients = new TreeMap<>();
     private Collection<Purchase> purchases = new ArrayList<>();
     private Collection<Payment> payments = new ArrayList<>();
-    private int nextClientId = 102;
+
 
     public boolean isEmpty() {
         return clients.isEmpty() || lots.isEmpty();
@@ -48,11 +47,11 @@ public class CemeterySystem implements Serializable {
         this.lots = lots;
     }
 
-    public Client getClient(int clientId) {
+    public Client getClient(UUID clientId) {
         return clients.get(clientId);
     }
 
-    public Map<Integer, Client> getClients() {
+    public Map<UUID, Client> getClients() {
         return clients;
     }
 
@@ -65,7 +64,7 @@ public class CemeterySystem implements Serializable {
         return result;
     }
 
-    public void setClients(Map<Integer, Client> clients) {
+    public void setClients(Map<UUID, Client> clients) {
         this.clients = clients;
     }
 
@@ -87,7 +86,7 @@ public class CemeterySystem implements Serializable {
         }
     }
 
-    public void softDeleteClient(int clientId) {
+    public void softDeleteClient(UUID clientId) {
         Client client = clients.get(clientId);
         if (client == null) {
             throw new IllegalArgumentException("Client not found: " + clientId);
@@ -95,20 +94,20 @@ public class CemeterySystem implements Serializable {
         client.softDelete();
     }
 
-    public List<Purchase> getActivePurchasesForClient(int clientId) {
+    public List<Purchase> getActivePurchasesForClient(UUID clientId) {
         List<Purchase> result = new ArrayList<>();
         for (Purchase purchase : purchases) {
-            if (purchase.getClientId() == clientId && !purchase.isCancelled()) {
+            if (purchase.getClientId().equals(clientId) && !purchase.isCancelled()) {
                 result.add(purchase);
             }
         }
         return result;
     }
 
-    public String getOwnedLotIds(int clientId) {
+    public String getOwnedLotIds(UUID clientId) {
         StringBuilder result = new StringBuilder();
-        for (Purchase purchase : getActivePurchasesForClient(clientId)) {
-            for (CemeteryLot lot : purchase.getLots()) {
+        for (CemeteryLot lot : lots.values()) {
+            if (clientId.equals(lot.getClientId())) {
                 if (result.length() > 0) {
                     result.append(", ");
                 }
@@ -118,7 +117,7 @@ public class CemeterySystem implements Serializable {
         return result.length() == 0 ? "None" : result.toString();
     }
 
-    public boolean cancelLot(int clientId, String lotNumber, LocalDate cancelDate) {
+    public boolean cancelLot(UUID clientId, String lotNumber, LocalDate cancelDate) {
         for (Purchase purchase : getActivePurchasesForClient(clientId)) {
             for (CemeteryLot lot : purchase.getLots()) {
                 if (lot.getLotNumber().equalsIgnoreCase(lotNumber)) {
@@ -140,22 +139,21 @@ public class CemeterySystem implements Serializable {
         return 0.0;
     }
 
-    public Client addClient(int clientId, String koreanName, String englishSurname, String englishGiven,
-            String englishMiddle, String phone1, String phone2, String streetAddress, String city,
-            String state, String zipCode) {
+    public Client addClient(UUID clientId, String koreanName, String englishSurname, String englishGiven,
+            String englishMiddle, String phone1, String phone2) {
         Client client = new Client(clientId, koreanName, englishSurname, englishGiven, englishMiddle, phone1,
-                phone2, streetAddress, city, state, zipCode);
+                phone2, "", "", "", "");
         clients.put(clientId, client);
-        if (clientId >= nextClientId) {
-            nextClientId = clientId + 1;
-        }
         return client;
     }
 
-    public Client addClient(int clientId, String koreanName, String englishSurname, String englishGiven,
-            String englishMiddle, String phone1, String phone2) {
-        return addClient(clientId, koreanName, englishSurname, englishGiven, englishMiddle, phone1, phone2,
-                "", "", "", "");
+    public Client addClient(UUID id, String koreanName, String englishSurname, String englishGiven,
+            String englishMiddle, String phone1, String phone2, String streetAddress, String city,
+            String state, String zipCode) {
+        Client client = new Client(id, koreanName, englishSurname, englishGiven, englishMiddle, phone1,
+                phone2, streetAddress, city, state, zipCode);
+        clients.put(id, client);
+        return client;
     }
 
     public void addLot(String lotNumber, double price) {
@@ -181,7 +179,7 @@ public class CemeterySystem implements Serializable {
         return lots.get(lotNumber);
     }
 
-    public Purchase purchaseLots(int clientId, List<String> lotNumbers, double initialPayment,
+    public Purchase purchaseLots(UUID clientId, List<String> lotNumbers, double initialPayment,
             LocalDate purchaseDate) {
         Client client = clients.get(clientId);
         if (client == null) {
@@ -209,14 +207,14 @@ public class CemeterySystem implements Serializable {
 
         LocalDate effectivePurchaseDate = purchaseDate != null ? purchaseDate : LocalDate.now();
         Purchase purchase = new Purchase(
-                UUID.randomUUID().toString(),
+            UUID.randomUUID(),
                 clientId,
                 selectedLots,
                 total,
                 initialPayment,
                 effectivePurchaseDate);
         purchases.add(purchase);
-        client.addPurchase(purchase);
+        //client.addPurchase(purchase);
 
         if (initialPayment > 0) {
             recordPayment(clientId, initialPayment, "Cash", "", effectivePurchaseDate);
@@ -224,7 +222,7 @@ public class CemeterySystem implements Serializable {
         return purchase;
     }
 
-    public boolean cancelPurchase(String purchaseId, LocalDate cancelDate) {
+    public boolean cancelPurchase(UUID purchaseId, LocalDate cancelDate) {
         Purchase purchase = findPurchaseById(purchaseId);
         if (purchase == null || purchase.isCancelled()) {
             return false;
@@ -242,7 +240,7 @@ public class CemeterySystem implements Serializable {
 
         if (refund > 0) {
             Payment refundPayment = new Payment(
-                    UUID.randomUUID().toString(),
+                    UUID.randomUUID(),
                     purchase.getClientId(),
                     refund,
                     "Refund",
@@ -256,7 +254,7 @@ public class CemeterySystem implements Serializable {
         return true;
     }
 
-    public Payment recordPayment(int clientId, double amount, String method, String checkNumber,
+    public Payment recordPayment(UUID clientId, double amount, String method, String checkNumber,
             LocalDate paymentDate) {
         if (!clients.containsKey(clientId)) {
             throw new IllegalArgumentException("Client not found: " + clientId);
@@ -269,7 +267,7 @@ public class CemeterySystem implements Serializable {
         }
 
         Payment payment = new Payment(
-                UUID.randomUUID().toString(),
+                UUID.randomUUID(),
                 clientId,
                 amount,
                 method,
@@ -280,7 +278,7 @@ public class CemeterySystem implements Serializable {
         payments.add(payment);
 
         for (Purchase purchase : purchases) {
-            if (purchase.getClientId() == clientId && !purchase.isCancelled()) {
+            if (purchase.getClientId().equals(clientId) && !purchase.isCancelled()) {
                 purchase.addPayment(amount);
                 break;
             }
@@ -288,9 +286,9 @@ public class CemeterySystem implements Serializable {
         return payment;
     }
 
-    private String getActiveLotIds(int clientId) {
+    private String getActiveLotIds(UUID clientId) {
         for (Purchase purchase : purchases) {
-            if (purchase.getClientId() == clientId && !purchase.isCancelled()) {
+            if (purchase.getClientId().equals(clientId) && !purchase.isCancelled()) {
                 return formatLotIds(purchase.getLots());
             }
         }
@@ -308,10 +306,10 @@ public class CemeterySystem implements Serializable {
         return result.toString();
     }
 
-    public String getPaymentHistoryText(int clientId) {
+    public String getPaymentHistoryText(UUID clientId) {
         List<Payment> paymentsForClient = new ArrayList<>();
         for (Payment payment : payments) {
-            if (payment.getClientId() == clientId) {
+            if (payment.getClientId().equals(clientId)) {
                 paymentsForClient.add(payment);
             }
         }
@@ -329,12 +327,12 @@ public class CemeterySystem implements Serializable {
         return builder.toString();
     }
 
-    public String getClientTransactionText(int clientId) {
+    public String getClientTransactionText(UUID clientId) {
         StringBuilder builder = new StringBuilder();
         builder.append("PURCHASES AND CANCELLATIONS\n");
         boolean hasPurchase = false;
         for (Purchase purchase : purchases) {
-            if (purchase.getClientId() == clientId) {
+            if (purchase.getClientId().equals(clientId)) {
                 builder.append(purchase.reportSummary()).append("\n");
                 hasPurchase = true;
             }
@@ -346,7 +344,7 @@ public class CemeterySystem implements Serializable {
         builder.append("\nPAYMENTS\n");
         boolean hasPayment = false;
         for (Payment payment : payments) {
-            if (payment.getClientId() == clientId) {
+            if (payment.getClientId().equals(clientId)) {
                 builder.append(payment).append("\n");
                 hasPayment = true;
             }
@@ -380,10 +378,10 @@ public class CemeterySystem implements Serializable {
             }
         }
 
-        builder.append("Total sale value: ").append(formatMoney(totalSales)).append("\n");
-        builder.append("Total payments received: ").append(formatMoney(totalPayments)).append("\n");
-        builder.append("Total refunds issued: ").append(formatMoney(totalRefunds)).append("\n");
-        builder.append("Net revenue: ").append(formatMoney(totalPayments - totalRefunds)).append("\n\n");
+        builder.append("Total sale value: ").append(DisplayFormats.formatMoney(totalSales)).append("\n");
+        builder.append("Total payments received: ").append(DisplayFormats.formatMoney(totalPayments)).append("\n");
+        builder.append("Total refunds issued: ").append(DisplayFormats.formatMoney(totalRefunds)).append("\n");
+        builder.append("Net revenue: ").append(DisplayFormats.formatMoney(totalPayments - totalRefunds)).append("\n\n");
         builder.append("PURCHASE SUMMARY\n");
         if (purchases.isEmpty()) {
             builder.append("No purchase records yet.\n");
@@ -403,17 +401,13 @@ public class CemeterySystem implements Serializable {
         return builder.toString();
     }
 
-    private Purchase findPurchaseById(String purchaseId) {
+    private Purchase findPurchaseById(UUID purchaseId) {
         for (Purchase purchase : purchases) {
-            if (purchase.getPurchaseId().equalsIgnoreCase(purchaseId)) {
+            if (purchase.getPurchaseId().equals(purchaseId)) {
                 return purchase;
             }
         }
         return null;
-    }
-
-    private String formatMoney(double value) {
-        return String.format(Locale.US, "$%,.2f", value);
     }
 
     static class CemeteryLot implements Serializable {
@@ -421,7 +415,7 @@ public class CemeterySystem implements Serializable {
         private final String lotNumber;
         private final double price;
         private boolean sold;
-        private Integer clientId;
+        private UUID clientId;
         private String information;
 
         public CemeteryLot(String lotNumber, double price, String information) {
@@ -448,11 +442,11 @@ public class CemeterySystem implements Serializable {
             this.sold = sold;
         }
 
-        public Integer getClientId() {
+        public UUID getClientId() {
             return clientId;
         }
 
-        public void setClientId(Integer clientId) {
+        public void setClientId(UUID clientId) {
             this.clientId = clientId;
         }
 
@@ -466,11 +460,7 @@ public class CemeterySystem implements Serializable {
 
         @Override
         public String toString() {
-            return lotNumber + " | " + formatMoney(price) + " | " + (sold ? "Sold" : "Available");
-        }
-
-        private String formatMoney(double value) {
-            return String.format(Locale.US, "$%,.2f", value);
+            return lotNumber + " | " + DisplayFormats.formatMoney(price) + " | " + (sold ? "Sold" : "Available");
         }
     }
 

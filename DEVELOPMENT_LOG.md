@@ -12,6 +12,37 @@ This log is the living record of the project. Any new feature, fix, requirement 
 
 A Swing desktop user interface was added in place of the earlier simple text menu. The application now runs as a graphical Java window for easier use on both Windows and macOS.
 
+The Spring web landing page now includes a client table with client ID, Korean name, English name,
+and View / edit actions, plus an Add new client action. Admin users can manage client records from
+`/admin.html`; the page uses HTTP Basic authentication and persists create/update changes to PostgreSQL.
+
+Database creation now uses the single idempotent `src/main/resources/schema.sql` script, run at
+application startup. It creates missing tables and indexes without dropping existing data. Schema
+definitions and defaults should be kept in this file; it does not automatically transform older,
+incompatible database structures.
+
+Client `member_id` is now nullable and is loaded from PostgreSQL, accepted by client create/update
+APIs, returned in API responses, shown in the admin client table and form, and included in client
+diagnostic text. Null member IDs are displayed explicitly as `null` in the client table.
+
+## Latest Repository Change
+
+The latest change set, dated 2026-11-08, added the Individual Payment Record report and expanded
+PDF/report support:
+
+- The Individual Payment Record page is available at `/individual-payment-report.html` with a
+  matching PDF endpoint at `/api/admin/reports/individual-payment-record.pdf`.
+- HTML and PDF reports show up to 10 lot records per page, with lot number, name, price, four
+  payment columns, remarks, and a printed-date footer.
+- The report page uses shared JavaScript display formatting for dates and money values.
+- Shared Java display formatting now consistently shows dates as `MM/DD/YYYY`, phone numbers as
+  `nnn-nnn-nnnn`, and whole-dollar amounts with a `$` prefix.
+- Admin table dates, phones, and monetary values use the shared display format.
+- Transaction lot numbers are validated from 1 through 500.
+- Swagger/OpenAPI is configured to document the admin HTTP Basic authentication requirement.
+- Focused tests cover the individual-payment PDF, shared display formats, payment and purchase
+  formatting, client member IDs, and admin table access.
+
 ## Final Requirement Alignment
 
 The current version reflects the most recent business rules:
@@ -148,6 +179,8 @@ This confirms the current Swing project compiles successfully. The GUI is then l
 ## Development Notes
 
 - The solution uses Java Swing for portability across Windows and macOS.
-- No database is required in this version; all data is kept in memory while the app is running.
-- The implementation is suitable for a prototype or lightweight local management tool.
+- The Spring web application persists business data in PostgreSQL.
+- Shared display formatting keeps dates, phones, and monetary values consistent across the web UI,
+  reports, and Java domain text.
+- The implementation includes web administration, printable reports, and PDF report generation.
 - The latest change set finalized the optional date fields and single Korean name field requested by the user.

@@ -2,15 +2,14 @@ package com.arumdaun.church;
 
 import java.io.Serializable;
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
+import java.util.UUID;
 
 public class Purchase implements Serializable {
     private static final long serialVersionUID = 1L;
-    private final String purchaseId;
-    private final int clientId;
+    private final UUID purchaseId;
+    private final UUID clientId;
     private final List<CemeterySystem.CemeteryLot> lots;
     private final double totalPrice;
     private double amountPaid;
@@ -19,7 +18,7 @@ public class Purchase implements Serializable {
     private final LocalDate purchaseDate;
     private LocalDate cancellationDate;
 
-    public Purchase(String purchaseId, int clientId, List<CemeterySystem.CemeteryLot> lots, double totalPrice,
+    public Purchase(UUID purchaseId, UUID clientId, List<CemeterySystem.CemeteryLot> lots, double totalPrice,
             double amountPaid, LocalDate purchaseDate) {
         this.purchaseId = purchaseId;
         this.clientId = clientId;
@@ -29,7 +28,7 @@ public class Purchase implements Serializable {
         this.purchaseDate = purchaseDate;
     }
 
-    public Purchase(int clientId, List<CemeterySystem.CemeteryLot> lots, LocalDate purchaseDate, String purchaseId,
+    public Purchase(UUID clientId, List<CemeterySystem.CemeteryLot> lots, LocalDate purchaseDate, UUID purchaseId,
             double totalPrice) {
         this.clientId = clientId;
         this.lots = lots;
@@ -38,11 +37,11 @@ public class Purchase implements Serializable {
         this.totalPrice = totalPrice;
     }
 
-    public String getPurchaseId() {
+    public UUID getPurchaseId() {
         return purchaseId;
     }
 
-    public int getClientId() {
+    public UUID getClientId() {
         return clientId;
     }
 
@@ -97,28 +96,21 @@ public class Purchase implements Serializable {
             }
             builder.append(lots.get(i).getLotNumber());
         }
-        builder.append(" | Total: ").append(formatMoney(totalPrice))
-                .append(" | Paid: ").append(formatMoney(amountPaid))
-                .append(" | Purchase Date: ").append(formatDate(purchaseDate))
+        builder.append(" | Total: ").append(DisplayFormats.formatMoney(totalPrice))
+                .append(" | Paid: ").append(DisplayFormats.formatMoney(amountPaid))
+                .append(" | Purchase Date: ").append(DisplayFormats.formatDate(purchaseDate))
                 .append(" | Status: ").append(cancelled ? "Cancelled" : "Active");
         if (cancelled) {
-            builder.append(" | Cancel Date: ").append(formatDate(cancellationDate))
-                    .append(" | Refund: ").append(formatMoney(refundAmount));
+            builder.append(" | Cancel Date: ").append(DisplayFormats.formatDate(cancellationDate))
+                    .append(" | Refund: ").append(DisplayFormats.formatMoney(refundAmount));
         }
         return builder.toString();
     }
 
     @Override
     public String toString() {
-        return purchaseId + " | Client: " + clientId + " | Total: " + formatMoney(totalPrice)
-                + " | Amount Paid: " + formatMoney(amountPaid) + " | " + (cancelled ? "Cancelled" : "Active");
-    }
-
-    private String formatMoney(double value) {
-        return String.format(Locale.US, "$%,.2f", value);
-    }
-
-    private String formatDate(LocalDate date) {
-        return date == null ? "Unknown" : date.format(DateTimeFormatter.ISO_LOCAL_DATE);
+        return purchaseId + " | Client: " + clientId + " | Total: " + DisplayFormats.formatMoney(totalPrice)
+                + " | Amount Paid: " + DisplayFormats.formatMoney(amountPaid) + " | "
+                + (cancelled ? "Cancelled" : "Active");
     }
 }
