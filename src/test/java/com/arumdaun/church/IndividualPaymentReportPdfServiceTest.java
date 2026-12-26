@@ -43,6 +43,33 @@ class IndividualPaymentReportPdfServiceTest {
     }
 
     @Test
+    void addsGeneratedTimestampAndTimeZoneToEveryPage() throws IOException, DocumentException {
+        List<PostgresRepository.IndividualPaymentReportLot> lots = new ArrayList<>();
+        for (int lotNumber = 1; lotNumber <= 11; lotNumber++) {
+            lots.add(new PostgresRepository.IndividualPaymentReportLot(
+                    lotNumber,
+                    "홍길동 / Gil Dong Hong",
+                    new BigDecimal("700.00"),
+                    List.of(),
+                    ""));
+        }
+
+        PdfReader reader = new PdfReader(service.generate(lots));
+        try {
+            assertEquals(2, reader.getNumberOfPages());
+            for (int page = 1; page <= reader.getNumberOfPages(); page++) {
+                String pageText = new PdfTextExtractor(reader).getTextFromPage(page)
+                        .replaceAll("\\s+", " ");
+                assertTrue(pageText.matches(
+                        "(?s).*Document generated on \\d{2}/\\d{2}/\\d{4} .* \\([^)]*\\).*"),
+                        pageText);
+            }
+        } finally {
+            reader.close();
+        }
+    }
+
+    @Test
     void createsAnEmptyReportPdf() throws IOException, DocumentException {
         byte[] pdf = service.generate(List.of());
         PdfReader reader = new PdfReader(pdf);

@@ -250,7 +250,7 @@
     "payments" : [ ],
     "paidInFull" : true,
     "remarks" : "완납(안장)",
-    "verifiedFields" : [ ],
+    "verifiedFields" : [ "paidInFull" ],
     "sourcePage" : 3,
     "ocrCandidates" : {
       "name" : [ {

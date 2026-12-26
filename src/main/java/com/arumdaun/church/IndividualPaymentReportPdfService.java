@@ -3,8 +3,10 @@ package com.arumdaun.church;
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.time.LocalDate;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Locale;
 
 import com.lowagie.text.Document;
 import com.lowagie.text.DocumentException;
@@ -28,6 +30,8 @@ public class IndividualPaymentReportPdfService {
     private static final int RECORDS_PER_PAGE = 10;
     private static final Color HEADER_BACKGROUND = new Color(232, 238, 232);
     private static final Color BORDER_COLOR = new Color(37, 42, 39);
+    private static final DateTimeFormatter GENERATED_AT_FORMAT = DateTimeFormatter
+            .ofPattern("MM/dd/yyyy h:mm:ss a z (VV)", Locale.US);
 
     public byte[] generate(List<PostgresRepository.IndividualPaymentReportLot> lots)
             throws IOException, DocumentException {
@@ -38,7 +42,7 @@ public class IndividualPaymentReportPdfService {
         Document document = new Document(PageSize.LETTER.rotate(), 24, 24, 24, 42);
         PdfWriter writer = PdfWriter.getInstance(document, output);
         writer.setPageEvent(new PrintDateFooter(
-                new Font(latinBaseFont, 8), DisplayFormats.formatDate(LocalDate.now())));
+                new Font(latinBaseFont, 8), GENERATED_AT_FORMAT.format(ZonedDateTime.now())));
         document.open();
 
         FontSet fonts = new FontSet(latinBaseFont, cjkBaseFont);
@@ -255,17 +259,17 @@ public class IndividualPaymentReportPdfService {
 
     private static final class PrintDateFooter extends PdfPageEventHelper {
         private final Font font;
-        private final String date;
+        private final String generatedAt;
 
-        private PrintDateFooter(Font font, String date) {
+        private PrintDateFooter(Font font, String generatedAt) {
             this.font = font;
-            this.date = date;
+            this.generatedAt = generatedAt;
         }
 
         @Override
         public void onEndPage(PdfWriter writer, Document document) {
             ColumnText.showTextAligned(writer.getDirectContent(), Element.ALIGN_LEFT,
-                    new Phrase("Printed on " + date, font),
+                    new Phrase("Document generated on " + generatedAt, font),
                     document.left(), 18, 0);
         }
     }

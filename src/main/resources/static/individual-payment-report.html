@@ -35,6 +35,7 @@
         }
         .report-page { margin-bottom: 24px; padding: 18px; background: white; }
         .report-page h1 { margin: 0 0 14px; text-align: center; font-size: 1.2rem; letter-spacing: .08em; }
+        .generated-at { margin: 12px 0 0; text-align: left; font-size: .8rem; }
         @media (max-width: 700px) {
             main { padding: 18px 12px; }
             .report-toolbar { align-items: flex-start; flex-direction: column; }
@@ -42,11 +43,6 @@
         @page {
             size: landscape;
             margin: 0.35in 0.35in 0.55in;
-            @bottom-left {
-                content: "Printed on";
-                font: 8pt Georgia, "Times New Roman", serif;
-                color: #202522;
-            }
         }
         @media print {
             :root, body { background: white; }
@@ -92,6 +88,15 @@
     const reportPages = document.querySelector('#report-pages');
     const reportStatus = document.querySelector('#report-status');
     const recordsPerPage = 10;
+    const generatedAtFormatter = new Intl.DateTimeFormat('en-US', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+        timeZoneName: 'short'
+    });
     const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, character => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
     }[character]));
@@ -131,6 +136,10 @@
         </tr>`;
     };
     const renderReport = lots => {
+        const timestamp = generatedAtFormatter.format(new Date());
+        const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        //const generatedAt = `Document generated on ${timestamp} (${timeZone})`;
+        const generatedAt = `Document generated on ${timestamp}`;
         const pages = [];
         for (let start = 0; start < lots.length; start += recordsPerPage) {
             pages.push(lots.slice(start, start + recordsPerPage));
@@ -167,6 +176,7 @@
                 : '<tr><td colspan="9">No lots found.</td></tr>'}</tbody>
                     </table>
                 </div>
+                <p class="generated-at">${escapeHtml(generatedAt)}</p>
             </section>`).join('');
         reportStatus.textContent = `${lots.length} lot${lots.length === 1 ? '' : 's'} in report.`;
     };
